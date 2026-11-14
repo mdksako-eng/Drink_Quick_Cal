@@ -42,6 +42,11 @@
   .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0}
   .ghost{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
   .ghost:hover{border-color:var(--brand);color:var(--brand)}
+  /* The file check is for whoever manages the phones, not for every shop: folded away so the
+     page a shop reads is about the app, not about digests. */
+  details.fold{margin-top:28px;border-top:1px solid var(--line);padding-top:16px}
+  details.fold summary{cursor:pointer;font-weight:700;font-size:15px}
+  details.fold > *:not(summary){margin-top:12px}
   footer{margin-top:30px;color:var(--muted);font-size:13px;text-align:center}
   a{color:var(--brand)}
   @media(max-width:560px){h1{font-size:25px}.card{padding:20px 16px}}
@@ -76,9 +81,21 @@
     </p>
     <p class="meta" data-en="Android will ask you to confirm installing an app from this page. Keep the file: it is what you install on each till." data-fr="Android vous demandera de confirmer l'installation d'une application depuis cette page. Gardez le fichier : c'est celui que vous installez sur chaque caisse."></p>
 
+    <h2 data-en="What you get" data-fr="Ce que vous obtenez"></h2>
+    <ul>
+      <li data-en="Sell at the till: build a sale, take cash or mobile money, print or share the receipt." data-fr="Vendre à la caisse : composez une vente, encaissez en espèces ou par mobile money, imprimez ou partagez le reçu."></li>
+      <li data-en="Scan instead of typing: one bottle or a whole crate, straight into the sale." data-fr="Scannez au lieu de taper : une bouteille ou un cageot entier, directement dans la vente."></li>
+      <li data-en="Stock that keeps up: quantities follow every sale, with low-stock and expiry warnings." data-fr="Un stock qui suit : les quantités se mettent à jour à chaque vente, avec alertes de stock faible et de péremption."></li>
+      <li data-en="Keeps selling offline: if the connection drops, sales stay on the phone and go up when it returns." data-fr="Continue de vendre hors ligne : si la connexion tombe, les ventes restent sur le téléphone et remontent ensuite."></li>
+      <li data-en="Cash-up and reports: end-of-shift totals, sales reports, and what to reorder." data-fr="Caisse et rapports : totaux de fin de service, rapports de ventes et réapprovisionnement suggéré."></li>
+      <li data-en="Crates and customers: who is holding your empties, and each customer's own ledger." data-fr="Cageots et clients : qui détient vos emballages, avec le relevé de chaque client."></li>
+      <li data-en="Your team, with rights: owner, manager, staff — and every new device must be approved by a manager." data-fr="Votre équipe, avec des droits : propriétaire, gérant, personnel — et tout nouvel appareil doit être approuvé par un gérant."></li>
+      <li data-en="Assistant (Pro): dictate or type an order, or photograph a handwritten list and let it fill the cart." data-fr="Assistant (Pro) : dictez ou tapez une commande, ou photographiez une liste manuscrite pour remplir le panier."></li>
+    </ul>
+
     <div class="note">
       <strong data-en="If the app is already installed, read this first." data-fr="Si l'application est déjà installée, lisez ceci d'abord."></strong>
-      <span data-en="Builds published before 10 November 2026 were signed with a development key, not a release key. Android refuses to replace an app with one signed by a different key, so the old app has to be removed before this one installs. Your company account and its data stay on the server — what is removed with the app is what exists only on that phone: the saved session (you simply sign in again) and any sale that had not yet synchronised. Check the app shows nothing pending before you uninstall, and contact us if you are unsure." data-fr="Les versions publiées avant le 10 novembre 2026 étaient signées avec une clé de développement, pas avec une clé de publication. Android refuse de remplacer une application par une autre signée avec une clé différente : l'ancienne application doit donc être désinstallée avant d'installer celle-ci. Votre compte et ses données restent sur le serveur — ce qui disparaît avec l'application est ce qui n'existe que sur ce téléphone : la session enregistrée (vous vous reconnectez simplement) et toute vente non encore synchronisée. Vérifiez que l'application n'affiche rien en attente avant de désinstaller, et contactez-nous en cas de doute."></span>
+      <span data-en="Upgrading from an earlier version? Uninstall the old app first — Android will not replace it otherwise. Your company account and its data stay on the server; what leaves with the app is only what was on that phone: the saved session (just sign in again) and any sale not yet synchronised. Check the app shows nothing pending before you uninstall." data-fr="Vous passez d'une ancienne version ? Désinstallez d'abord l'ancienne application — sinon Android ne la remplacera pas. Votre compte et ses données restent sur le serveur ; ce qui disparaît avec l'application est uniquement ce qui était sur ce téléphone : la session enregistrée (reconnectez-vous simplement) et toute vente non encore synchronisée. Vérifiez que l'application n'affiche rien en attente avant de désinstaller."></span>
     </div>
 
     <h2 data-en="How to install" data-fr="Comment installer"></h2>
@@ -90,10 +107,12 @@
       <li data-en="Open the app and sign in. If this is your first time, tap Create Account to set up your company." data-fr="Ouvrez l'application et connectez-vous. Si c'est la première fois, appuyez sur Créer un compte pour créer votre entreprise."></li>
     </ol>
 
-    <h2 data-en="Check the file (recommended)" data-fr="Vérifier le fichier (recommandé)"></h2>
-    <p class="meta" data-en="The SHA-256 below is the fingerprint of the file published here. If it does not match the file you downloaded, do not install it and tell us." data-fr="Le SHA-256 ci-dessous est l'empreinte du fichier publié ici. S'il ne correspond pas au fichier que vous avez téléchargé, ne l'installez pas et prévenez-nous."></p>
-    <div class="hash" id="hash" data-en="No build is published yet." data-fr="Aucune version n'est encore publiée."></div>
-    <button type="button" class="copy" id="copyBtn" onclick="copyHash()" data-en="Copy" data-fr="Copier" hidden></button>
+    <details class="fold">
+      <summary data-en="Check the file (for whoever manages the phones)" data-fr="Vérifier le fichier (pour qui gère les téléphones)"></summary>
+      <p class="meta" data-en="The SHA-256 below is the fingerprint of the file published here. If it does not match the file you downloaded, do not install it and tell us." data-fr="Le SHA-256 ci-dessous est l'empreinte du fichier publié ici. S'il ne correspond pas au fichier que vous avez téléchargé, ne l'installez pas et prévenez-nous."></p>
+      <div class="hash" id="hash" data-en="No build is published yet." data-fr="Aucune version n'est encore publiée."></div>
+      <button type="button" class="copy" id="copyBtn" onclick="copyHash()" data-en="Copy" data-fr="Copier" hidden></button>
+    </details>
   </div>
 
   <footer>
