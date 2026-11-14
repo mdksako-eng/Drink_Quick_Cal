@@ -2,6 +2,30 @@
 
 _Updated: 2026-11-14_
 
+## The download page's fingerprint block must not answer before the server does (2026-11-14)
+- **Reported from the live page:** the fold *"Check the file (for whoever manages the phones)"* read
+  *"The SHA-256 below is the fingerprint of the file published here…"* directly above **"No build is
+  published yet."** — while a build *is* published.
+- **Cause, two of them:** that sentence was the `#hash` div's hard-coded placeholder
+  (`data-en="No build is published yet."`), so it showed *before* the API answered and stayed if the
+  check never ran; and `render()` wrote the same words when a build was published **without** a digest
+  on record — under a version line naming the published build.
+- **Now one honest line per state:** no default text and no `data-en`/`data-fr` on the box at all (so
+  the language swap leaves it alone); the sentence above it is `hidden` until a digest exists; checking
+  → empty; nothing published → "No build is published yet."; published without a digest → **"No
+  fingerprint is published for this build…"** (new EN+FR pair); unreachable → the unreachable sentence.
+  Four states, four writers, no overlap.
+- **Verified:** `node --check` on the extracted inline script **exit 0** · page pairs **29/29** (one
+  pair removed, both sides) · the **live** HTML has the empty box and the hidden note, with no trace of
+  the old default · the version line's own default ("Checking which build is published…") makes the
+  first paint coherent too.
+- ⚠️ **Still open (owner, on Render):** the release API publishes **build 1** (`latestBuild: 1`,
+  `sha256: 3c373c0b…`) while the download now serves **build 2** (`22b66a01…`). A manager who does
+  exactly what the page asks therefore sees a mismatch on a perfectly good download.
+  `APP_LATEST_BUILD=2` + `APP_APK_SHA256=22b66a0148eccb9dea6055bbb263fdf299579a53540c02169e66104e7cabb7ad`
+  is the fix.
+
+
 ## Build 2 shipped, and the front door now serves it (2026-11-14)
 - **What build 2 is:** `1.1.0` *rebuilt*, not a new version — `appBuild` `1` → `2` in
   `lib/utils/constants.dart` **and** `+2` in `pubspec.yaml` (`test/app_info_test.dart` fails if the two

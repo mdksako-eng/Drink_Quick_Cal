@@ -1853,5 +1853,10 @@ for the vision prompt).
   by decoding the wide view at both byte alignments.
 - **Not taken: the force-update gate.** It can lock a shop out of selling, and only a build that already
   contains it can honour it. A decision, not an oversight.
+- **The fingerprint fold no longer answers before the server does (2026-11-14).** It carried a
+  hard-coded "No build is published yet." placeholder, so expanding it during a cold start read as a
+  fact — and a build published *without* a digest on record said the same words under a line naming
+  that build. The box now has no default text and four honest states, and the sentence promising "the
+  SHA-256 below" appears only when there is a digest to compare. Spotted by reading the live page.
 
 
