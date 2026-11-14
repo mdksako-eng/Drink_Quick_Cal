@@ -57,7 +57,7 @@ const Map<String, String> _en = {
   'supportUpdated': 'Report updated',
   // 💳 Billing period (monthly / yearly)
   'billingMonthly': 'Monthly',
-  'billingYearly': 'Yearly -20%',
+  'billingYearly': 'Yearly — best value',
   'perYear': 'per year',
   // 🆘 Support reports (bug / complaint) — Help & Support
   'reportProblem': 'Report a problem',
@@ -1764,7 +1764,7 @@ const Map<String, String> _fr = {
   'supportUpdated': 'Signalement mis à jour',
   // 💳 Période de facturation (mensuel / annuel)
   'billingMonthly': 'Mensuel',
-  'billingYearly': 'Annuel -20%',
+  'billingYearly': 'Annuel — meilleur tarif',
   'perYear': 'par an',
   // 🆘 Signalements (bug / réclamation) — Aide et assistance
   'reportProblem': 'Signaler un problème',

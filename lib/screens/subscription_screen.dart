@@ -34,7 +34,7 @@ class SubscriptionScreen extends StatefulWidget {
 
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
   bool _busy = false;
-  /// Whether the plan cards show yearly prices (12 months, 20% off).
+  /// Whether the plan cards show yearly prices (12 months, at the yearly price).
   bool _yearly = false;
   PaymentsStatus _payments = PaymentsStatus.unknown;
 
@@ -448,8 +448,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: Colors.grey[600])),
             const SizedBox(height: 16),
-            // Monthly or yearly. The 20% discount is stated on the switch itself, so
-            // nobody has to do the arithmetic to see why yearly is worth taking.
+            // Monthly or yearly. The switch names the period; the amounts shown come from the
+            // server catalogue, so a price or discount change never needs a new build.
             SegmentedButton<bool>(
               segments: [
                 ButtonSegment(value: false, label: Text(t('billingMonthly'))),
@@ -464,7 +464,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             LayoutBuilder(
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 680;
-                // Yearly buys the same tier for 12 months at 20% off, so only the key
+                // Yearly buys the same tier for 12 months at the yearly price, so only the key
                 // changes ('pro_yearly'); the tier it unlocks stays 'pro'.
                 final starterKey = _yearly ? 'starter_yearly' : 'starter';
                 final proKey = _yearly ? 'pro_yearly' : 'pro';
