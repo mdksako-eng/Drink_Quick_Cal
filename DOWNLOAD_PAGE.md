@@ -140,9 +140,11 @@ fallback row only if it still cannot get through.
 
 ## The APK itself
 
-Not hosted here, and never served by the backend either: it is ~82 MB, which belongs on **GitHub
-Releases** (`APP_APK_URL` points there — see `RELEASE.md`). This page only links to it, so the
-download bytes never touch Render.
+~82 MB — past the 25 MiB per-asset limit for files served from here, so it is not a static asset. It
+is kept on a **GitHub Release** and the Worker *streams* it: `/app-release.apk` proxies
+`vars.APK_UPSTREAM` (`cloudflare/download-page.js`). The download bytes never touch Render, and a
+shop never sees GitHub — it holds one address that does not change between builds. Publishing a new
+build means editing that one line to the new tag; the whole flow lives in `RELEASE.md`.
 
 ## Two things left alone on purpose
 

@@ -1,6 +1,37 @@
 # Active context
 
-_Updated: 2026-11-13_
+_Updated: 2026-11-14_
+
+## Build 2 shipped, and the front door now serves it (2026-11-14)
+- **What build 2 is:** `1.1.0` *rebuilt*, not a new version — `appBuild` `1` → `2` in
+  `lib/utils/constants.dart` **and** `+2` in `pubspec.yaml` (`test/app_info_test.dart` fails if the two
+  disagree, which is the point). The yearly label stopped naming a percentage: `Yearly -20%` /
+  `Annuel -20%` → `Yearly — best value` / `Annuel — meilleur tarif`, and the three comments in
+  `subscription_screen.dart` that stated 20 % were corrected with it. The discount is server-side
+  (`utils/planCatalog.js`), so a percentage baked into the app is a figure the server can contradict.
+- **Why the bump was the whole mechanism:** installed build 1 == published build 1, so
+  `isUpdateAvailable` had nothing to compare and **existing installs would never have been told**.
+- **A test was fragile, not wrong:** `test/app_update_test.dart` ("the same version is not, unless it
+  was rebuilt") used `latestBuild: 1 / 2` against the *default* installed build, so it failed the moment
+  `appBuild` moved to 2. It now passes `installedBuild:` explicitly and covers a case it never did:
+  a **published build older than the installed one** (a rollback) is not news either.
+- **Published** as its own release, tag **`v1.1.0-build2`**, asset `app-release.apk`,
+  **86 643 870 bytes**, `versionCode='2' versionName='1.1.0'` per `aapt2 dump badging`, signed with the
+  same release key (`CN=Drink Quick Cal`, cert `4dfea099…`) so it upgrades build 1 in place.
+  SHA-256 **`22b66a0148eccb9dea6055bbb263fdf299579a53540c02169e66104e7cabb7ad`**.
+- **The address the shops hold did not change.** Publishing meant editing exactly one line —
+  `vars.APK_UPSTREAM` in `wrangler.jsonc` — and pushing; `/app-release.apk` on the Worker now streams
+  build 2. Proven by downloading **through the public route** (never GitHub): 86 643 870 bytes, hash
+  match. `APP_APK_URL` stays `https://drink-quick-cal.mbundaderick.workers.dev/app-release.apk`.
+- **Owner's, on Render:** `APP_LATEST_BUILD=2` and `APP_APK_SHA256=<above>`; `APP_LATEST_VERSION` stays
+  `1.1.0`. Upper case is fine (`normaliseSha256` lower-cases) but anything that is not 64 hex characters
+  is refused rather than published as a hash that is *nearly* right.
+- **Two docs had drifted the moment the APK became streamed:** `RELEASE.md` still said to point
+  `APP_APK_URL` at GitHub, and `DOWNLOAD_PAGE.md` said the page only *links* the file. Both corrected —
+  the flow stays documented once, in `RELEASE.md`; the runbook points at it.
+- **Not taken: the force-update gate.** It can lock a shop out of selling, and it can only ever be
+  honoured by a build that already contains it. A decision, not an oversight.
+
 
 ## The download page left the free Render instance (2026-11-12)
 - **Was:** `drinks-calculator-backend/public/download.html`, served by the **free Render instance

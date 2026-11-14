@@ -75,14 +75,17 @@ git ls-files "*.jks" "*.keystore"              # must print nothing
    ```powershell
    Get-FileHash build\app\outputs\flutter-apk\app-release.apk -Algorithm SHA256
    ```
-6. **Publish the file** where `APP_APK_URL` can point (a GitHub Release asset is the simplest
-   and serves the bytes directly), then set the environment on Render and deploy:
+6. **Publish the file** as an asset named `app-release.apk` on a GitHub Release (a Release asset is
+   the simplest place to *keep* it), then point the front door at it: change the single
+   `vars.APK_UPSTREAM` line in `wrangler.jsonc` to the new tag and push. The Worker streams those
+   bytes at `/app-release.apk`, so a shop never sees GitHub. Now set the environment on Render and
+   deploy:
 
    | Variable | Value |
    |---|---|
    | `APP_LATEST_VERSION` | `1.2.0` — **without** it nothing is announced at all |
    | `APP_LATEST_BUILD` | `2` (must match `appBuild`; a rebuild with the same version is still news) |
-   | `APP_APK_URL` | the published `https://…/app-release.apk` |
+   | `APP_APK_URL` | usually unchanged: the front-door route `https://drink-quick-cal.mbundaderick.workers.dev/app-release.apk` — the Worker streams whichever build `APK_UPSTREAM` names (step 6) |
    | `APP_APK_SHA256` | the 64-character digest from step 5 |
    | `APP_RELEASE_NOTES` | one plain sentence for the shop (max 500 characters) |
    | `APP_UPDATE_MANDATORY` | `true` only when they truly must update — "Later" still works |

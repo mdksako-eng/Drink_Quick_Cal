@@ -380,3 +380,9 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
   **Bump it with every change whose effect cannot be seen from outside** — the 2026-11-13 security
   fix shipped without a bump, so "is the fix live?" had to be proven by probing the endpoint for a
   429 instead of by reading `/health`.
+- **Checking that a string is inside a built APK: the encoding decides.** Dart stores a string in the
+  compiled snapshot as a *wide* (UTF-16) string as soon as it contains a character above U+00FF — so
+  `Yearly — best value` (an em dash) is invisible to a one-byte search for `best value`, while the ASCII
+  `Not in your catalogue` is found. "The string is missing" therefore proves nothing on its own, and
+  reads as a stale build when the build is fine. Search both views (UTF-16 decoded at *both* byte
+  alignments) — verified on build 2, where only the odd alignment matched.

@@ -1834,4 +1834,24 @@ for the vision prompt).
 - **Still owner's (Render):** the six `APP_*` variables and a deploy. Until that lands, `known` stays
   `false` and nothing is announced — the page stays honest either way.
 
+## Build 2 of 1.1.0 — a rebuild the app can actually see (2026-11-14)
+- **`appBuild` `1` → `2`** (with `pubspec.yaml` `+2`), because installed build 1 == published build 1
+  meant `isUpdateAvailable` had nothing to compare: **existing installs would never have been told**
+  about any of the work above. The bump is the mechanism, not a formality.
+- **`Yearly -20%` → `Yearly — best value`**, French twin included. The discount lives on the server
+  (`utils/planCatalog.js`), so a percentage baked into the app is a figure the server can contradict;
+  the label now says only what stays true wherever the price is set.
+- **Published** as tag `v1.1.0-build2`, asset `app-release.apk`, 86 643 870 bytes, SHA-256
+  `22b66a01…`, `versionCode=2 versionName=1.1.0`, same signing key — so it upgrades build 1 in place.
+- **One line publishes a build:** `vars.APK_UPSTREAM` in `wrangler.jsonc`. The Worker streams the new
+  tag at `/app-release.apk`, so the address a shop holds never changes. Confirmed by downloading
+  through the public route and hashing it — not by trusting the GitHub URL.
+- **Correction to the "proven current" note above:** the `libapp.so` string search is valid only for
+  **ASCII** strings. A string containing a non-ASCII character (an em dash, an accent) is stored *wide*
+  and cannot be found by a one-byte search — which reads as "the build is stale" when it is not. The
+  two strings named above are ASCII, so that particular check stands; build 2's labels were confirmed
+  by decoding the wide view at both byte alignments.
+- **Not taken: the force-update gate.** It can lock a shop out of selling, and only a build that already
+  contains it can honour it. A decision, not an oversight.
+
 
