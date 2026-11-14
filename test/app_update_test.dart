@@ -47,20 +47,33 @@ void main() {
     });
 
     test('the same version is not, unless it was rebuilt', () {
+      // Explicit installed builds on purpose: the rule is about the two numbers, not about the
+      // build this test happens to run in. Tying the fixture to AppConstants.appBuild made the
+      // test fail every time the app was rebuilt — which is what happened to build 2.
       expect(
         AppUpdateHelper.isUpdateAvailable(
-            const AppRelease(latestVersion: '1.1.0')),
+            const AppRelease(latestVersion: '1.1.0'), installedBuild: 2),
         isFalse,
       );
       expect(
         AppUpdateHelper.isUpdateAvailable(
-            const AppRelease(latestVersion: '1.1.0', latestBuild: 1)),
+            const AppRelease(latestVersion: '1.1.0', latestBuild: 2),
+            installedBuild: 2),
         isFalse,
       );
       expect(
         AppUpdateHelper.isUpdateAvailable(
-            const AppRelease(latestVersion: '1.1.0', latestBuild: 2)),
+            const AppRelease(latestVersion: '1.1.0', latestBuild: 3),
+            installedBuild: 2),
         isTrue,
+      );
+      // A published build OLDER than the one installed is never news, even at the same version —
+      // the case that falls out of a rollback.
+      expect(
+        AppUpdateHelper.isUpdateAvailable(
+            const AppRelease(latestVersion: '1.1.0', latestBuild: 1),
+            installedBuild: 2),
+        isFalse,
       );
     });
 
