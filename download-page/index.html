@@ -109,8 +109,14 @@
 
     <details class="fold">
       <summary data-en="Check the file (for whoever manages the phones)" data-fr="Vérifier le fichier (pour qui gère les téléphones)"></summary>
-      <p class="meta" data-en="The SHA-256 below is the fingerprint of the file published here. If it does not match the file you downloaded, do not install it and tell us." data-fr="Le SHA-256 ci-dessous est l'empreinte du fichier publié ici. S'il ne correspond pas au fichier que vous avez téléchargé, ne l'installez pas et prévenez-nous."></p>
-      <div class="hash" id="hash" data-en="No build is published yet." data-fr="Aucune version n'est encore publiée."></div>
+      <!-- Hidden until a digest is actually known. The sentence promises "the SHA-256 below", so it
+           must never sit above a box that has nothing to compare against — which is exactly what it
+           did while the page was still waiting for the server (or if the check never ran at all). -->
+      <p class="meta" id="hashNote" hidden data-en="The SHA-256 below is the fingerprint of the file published here. If it does not match the file you downloaded, do not install it and tell us." data-fr="Le SHA-256 ci-dessous est l'empreinte du fichier publié ici. S'il ne correspond pas au fichier que vous avez téléchargé, ne l'installez pas et prévenez-nous."></p>
+      <!-- No default text and no data-en/data-fr on purpose: every state below writes this box, and
+           the language swap skips an element without the attribute. A hard-coded "no build is
+           published yet" here was a claim the page has no right to make before the server answers. -->
+      <div class="hash" id="hash"></div>
       <button type="button" class="copy" id="copyBtn" onclick="copyHash()" data-en="Copy" data-fr="Copier" hidden></button>
     </details>
   </div>
@@ -139,6 +145,13 @@
   var copiedLabel = { en: 'Copied', fr: 'Copié' };
   var published = { en: 'Latest published build: ', fr: 'Dernière version publiée : ' };
   var none = { en: 'No build is published yet.', fr: 'Aucune version n\'est encore publiée.' };
+  // A build can be published with no fingerprint on record (the digest is a separate setting on the
+  // server). That is a different fact from "nothing is published", and it must not read as one:
+  // the page was writing "no build is published yet" under a line naming the published build.
+  var noFingerprint = {
+    en: 'No fingerprint is published for this build. Ask your supplier to confirm the file.',
+    fr: 'Aucune empreinte n\'est publiée pour cette version. Demandez confirmation du fichier à votre fournisseur.'
+  };
   var askSupplier = {
     en: 'A newer build exists. Ask your supplier for the installation file.',
     fr: 'Une version plus récente existe. Demandez le fichier d\'installation à votre fournisseur.'
@@ -191,6 +204,7 @@
     var button = document.getElementById('downloadBtn');
     var hash = document.getElementById('hash');
     var copy = document.getElementById('copyBtn');
+    var note = document.getElementById('hashNote');
     if (!line) return;
 
     if (!r || !r.known) {
@@ -206,6 +220,7 @@
       }
       if (hash) hash.textContent = none[lang()];
       if (copy) copy.hidden = true;
+      if (note) note.hidden = true; // nothing to compare against, so nothing is promised
       return;
     }
 
@@ -232,8 +247,11 @@
     }
 
     sha256 = r.sha256 || null;
-    if (hash) hash.textContent = sha256 || none[lang()];
+    if (hash) hash.textContent = sha256 || noFingerprint[lang()];
     if (copy) copy.hidden = !sha256;
+    // The instruction above ("do not install it if it does not match") only means something when
+    // there is a digest to compare against, so it appears with the digest rather than before it.
+    if (note) note.hidden = !sha256;
   }
 
   window.setLang = setLang;
@@ -272,6 +290,8 @@
     // The digest is unknown too, and a placeholder here would look like a real fingerprint.
     var hash = document.getElementById('hash');
     if (hash) hash.textContent = unreachable[lang()];
+    var note = document.getElementById('hashNote');
+    if (note) note.hidden = true;
     var copy = document.getElementById('copyBtn');
     if (copy) copy.hidden = true;
 
@@ -287,6 +307,12 @@
     line.setAttribute('data-en', checking.en);
     line.setAttribute('data-fr', checking.fr);
     line.textContent = checking[lang()];
+    // While the answer is unknown this box says nothing — including on a retry, where the previous
+    // answer must not linger underneath a sentence that promises a fingerprint.
+    var hash = document.getElementById('hash');
+    if (hash) hash.textContent = '';
+    var note = document.getElementById('hashNote');
+    if (note) note.hidden = true;
     wasUnreachable = false;
   }
 
