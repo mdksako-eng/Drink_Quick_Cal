@@ -1859,4 +1859,22 @@ for the vision prompt).
   that build. The box now has no default text and four honest states, and the sentence promising "the
   SHA-256 below" appears only when there is a digest to compare. Spotted by reading the live page.
 
+## Scan a whole order — different drinks, one cart (2026-11-14)
+- **"Add to Order" now adds.** The sheet button carried that label but cleared the queue and jumped to
+  the calculator on every scan, so a second drink could never join the first. It adds and stays on the
+  camera now, with a bar (`3 Items · 12 000`) that opens a review sheet — every line, its quantity, one
+  tap to drop a line, Clear all — or sends everything to the calculator. "Send to calculator" remains
+  for the one-drink sale and no longer wipes a batch that is being built.
+- **The queue was already capable.** `OrderBridge` merged by drink id and summed a total, and the
+  calculator drained the whole list; the only missing piece was something that put a second drink in.
+  `isScannerBatch` (source `scanner` + non-empty) keeps a scan batch from absorbing an AI order that
+  was never handed over, and survives leaving and re-entering the screen.
+- **One ceiling, everywhere:** `addDrink` clamps through `OrderLimits.clampQuantity`, so rescanning the
+  same drink cannot exceed 999 units on one line (3 × 999 used to give 2997; the cart stores one entry
+  per unit, so an unbounded line is an unbounded request body).
+- **Also fixed on the way:** the calculator read `orderBridge.source` *after* `clearOrder()` reset it,
+  so scanned orders were announced as coming from the AI assistant.
+- 10 new tests (`test/order_bridge_test.dart`) · 1 new EN/FR pair · `flutter analyze lib` 0 errors ·
+  **600** tests passing · i18n **EN=1571 FR=1571**.
+
 

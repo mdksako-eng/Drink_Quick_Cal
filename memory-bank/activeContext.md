@@ -2,6 +2,35 @@
 
 _Updated: 2026-11-14_
 
+## Scan a whole order: many drinks, one cart (2026-11-14)
+- **Reported:** "the scan batch … the one that you can use the scanner to select different drinks in
+  one order then send to the calculator". It did not exist. The volume control was about *quantity*
+  (1 unit vs a whole pack), while the sheet's button said **"Add to Order"** (`addToOrder`) but
+  `_sendToCalculator` did `OrderBridge()..clearOrder()` and `pushReplacement` to the calculator on
+  every scan — one scan, one drink, one trip. `OrderBridge` could always hold many drinks (`addDrink`
+  merges by id, `totalAmount` sums them) and the calculator already drains the whole list; nothing
+  ever put a second drink in.
+- **Now:** "Add to Order" adds and **stays on the camera** (the sheet closes and the camera restarts,
+  so the next barcode is one tap away), and a **bar** appears at the bottom — `3 Items · 12 000` —
+  which opens a review sheet (every line, its quantity, one tap to drop a line, Clear all) or sends
+  the lot to the calculator. "Send to calculator" stays for the one-drink sale, and now *adds*
+  instead of clearing, so a one-tap send can never wipe a batch that is being built.
+- **Ownership is explicit.** The queue is the `OrderBridge` singleton, so leaving the scanner and
+  coming back does not lose a half-built order. `isScannerBatch` (`source == 'scanner'` **and** a
+  non-empty queue) is what shows the bar, and what makes the first add clear a leftover AI order
+  rather than silently absorb it.
+- **One ceiling:** `addDrink` clamps through `OrderLimits.clampQuantity`, so rescanning the same
+  drink cannot push one line past 999 — the cart stores one entry per unit, so an unbounded line is
+  an unbounded request body (3 × 999 used to give 2997).
+- **Caught while verifying the hand-off:** `calculator_screen.dart` read `orderBridge.source`
+  **after** `clearOrder()` (which resets it to `'ai'`), so every scanned order announced *"Order
+  loaded from the AI assistant"*. It is captured before clearing now.
+- **Verified:** `flutter analyze lib` **0 errors** (493 issues, unchanged) · `flutter test` **600
+  passing** (10 new in `test/order_bridge_test.dart`) · i18n **EN=1571 FR=1571** — one new pair
+  (`scanBatchTitle` "Order"/"Commande"); the rest reuses `addToOrder`, `scanSendToCalculator`,
+  `items`, `clear` and `recipeRemove`.
+
+
 ## The download page's fingerprint block must not answer before the server does (2026-11-14)
 - **Reported from the live page:** the fold *"Check the file (for whoever manages the phones)"* read
   *"The SHA-256 below is the fingerprint of the file published here…"* directly above **"No build is

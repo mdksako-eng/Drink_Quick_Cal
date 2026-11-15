@@ -1440,6 +1440,7 @@ const Map<String, String> _en = {
   'scanLowStock': 'Low stock',
   'scanRestock': 'Restock +1',
   'scanSendToCalculator': 'Send to calculator',
+  'scanBatchTitle': 'Order',
   // 🔢 One unit or the whole pack — the scanner's batch-sell choice, read from the
   // drink's own `unitsPerPack` rather than a guessed ladder.
   'scanSellSingle': 'Single unit',
@@ -3163,6 +3164,7 @@ const Map<String, String> _fr = {
   'scanLowStock': 'Stock faible',
   'scanRestock': 'Réapprovisionner +1',
   'scanSendToCalculator': 'Envoyer à la calculatrice',
+  'scanBatchTitle': 'Commande',
   // 🔢 Une unité ou le pack entier — le choix de vente en lot du scanner, lu depuis le
   // `unitsPerPack` de la boisson, et non depuis une échelle devinée.
   'scanSellSingle': 'Unité',

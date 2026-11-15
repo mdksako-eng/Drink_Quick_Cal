@@ -406,11 +406,12 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
           }
         });
 
+        // Read the source BEFORE clearing: clearOrder() resets it to 'ai', so asking
+        // afterwards announced every scanned order as an AI one.
+        final fromScanner = orderBridge.source == 'scanner';
         orderBridge.clearOrder();
         Helpers.showToast(
-            t(orderBridge.source == 'scanner'
-                ? 'orderLoadedFromScanner'
-                : 'orderLoadedFromAi'));
+            t(fromScanner ? 'orderLoadedFromScanner' : 'orderLoadedFromAi'));
       });
     }
   }

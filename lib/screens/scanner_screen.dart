@@ -82,17 +82,186 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
-  /// Pro-plan flow for staff: queue the scanned drink and hand it to the
-  /// calculator, so a barcode scan becomes an order in one step.
-  void _sendToCalculator(BuildContext ctx, Drink drink, int quantity) {
-    final bridge = OrderBridge()..clearOrder();
+  /// Adds the scanned drink to the order being built on this screen, and STAYS here.
+  ///
+  /// A scan is how a shop prices a delivery shelf by shelf: one barcode after another,
+  /// different drinks, one order. That needs the queue to outlive the sheet, so it lives in
+  /// [OrderBridge] (a singleton) rather than in this screen's state — leaving the scanner and
+  /// coming back must not lose an order that is half built.
+  void _addToOrder(Drink drink, int quantity) {
+    final bridge = OrderBridge();
+    // A queue that is NOT a scanner batch is an AI order that was parsed and never handed
+    // over. Starting a batch must not silently absorb it: clear, then take ownership.
+    if (!bridge.isScannerBatch) bridge.clearOrder();
     bridge.setSource('scanner');
     bridge.addDrink(drink, quantity);
+    if (mounted) setState(() {}); // the batch bar appears, or its totals change
+  }
+
+  /// Hands the whole order to the calculator, which reads the queue and clears it.
+  void _goToCalculator() {
+    if (!mounted) return;
+    Navigator.pushReplacement(
+        context, MaterialPageRoute(builder: (_) => const CalculatorScreen()));
+  }
+
+  /// Pro-plan flow for staff: queue the scanned drink and go straight to the calculator.
+  ///
+  /// It ADDS to the queue instead of replacing it, so a one-tap send can never wipe a batch
+  /// that is already being built — and with an empty queue it behaves exactly as before.
+  void _sendToCalculator(BuildContext ctx, Drink drink, int quantity) {
+    _addToOrder(drink, quantity);
     Navigator.pop(ctx);
+    _goToCalculator();
+  }
+
+  /// The bar that shows the order being built, and the two things you can do with it.
+  Widget _buildBatchBar(OrderBridge bridge) {
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Row(
+            children: [
+              // Tapping the summary opens the order. A batch you cannot look into is a
+              // batch you cannot trust before it reaches the till.
+              Expanded(
+                child: InkWell(
+                  borderRadius: AppRadius.mediumAll,
+                  onTap: _showBatchSheet,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    child: Row(children: [
+                      const Icon(Icons.shopping_cart_outlined, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${bridge.lineCount} ${t('items')} · '
+                          '${CurrencyHelper.format(bridge.totalAmount)}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, size: 18),
+                    ]),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _goToCalculator,
+                icon: const Icon(Icons.point_of_sale, size: 18),
+                label: Text(t('scanSendToCalculator')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The order, line by line: what is in it, how many of each, and one tap to drop a line.
+  Future<void> _showBatchSheet() async {
+    await _controller.stop();
+    if (!mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => _buildBatchSheetBody(ctx, setSheet),
+      ),
+    );
     if (mounted) {
-      Navigator.pushReplacement(context,
-          MaterialPageRoute(builder: (_) => const CalculatorScreen()));
+      setState(() {});
+      await _controller.start();
     }
+  }
+
+  Widget _buildBatchSheetBody(BuildContext ctx, StateSetter setSheet) {
+    final bridge = OrderBridge();
+    final lines = List<Map<String, dynamic>>.from(bridge.pendingDrinks);
+    // An emptied order leaves nothing to review, so the sheet closes itself.
+    if (lines.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (Navigator.canPop(ctx)) Navigator.pop(ctx);
+      });
+    }
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(t('scanBatchTitle'),
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      bridge.clearOrder();
+                      setSheet(() {});
+                      if (mounted) setState(() {});
+                    },
+                    child: Text(t('clear')),
+                  ),
+                ]),
+                ...lines.map((line) {
+                  final drink = line['drink'] as Drink;
+                  final quantity = line['quantity'] as int;
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: DrinkAvatar(drink: drink, size: 32),
+                    title: Text(drink.name),
+                    subtitle: Text(
+                        '$quantity × ${CurrencyHelper.format(drink.price)}'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(CurrencyHelper.format(drink.price * quantity),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      IconButton(
+                        tooltip: t('recipeRemove'),
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: () {
+                          bridge.removeDrink(drink);
+                          setSheet(() {});
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ]),
+                  );
+                }),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _goToCalculator();
+                    },
+                    icon: const Icon(Icons.point_of_sale),
+                    label: Text('${t('scanSendToCalculator')} — '
+                        '${CurrencyHelper.format(OrderBridge().totalAmount)}'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// How many units one Add may carry.
@@ -175,12 +344,29 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 ),
               ),
             const SizedBox(height: 8),
+            // Two ways out of the sheet, because both are ordinary work:
+            //   Add to Order       — keep scanning; the bar at the bottom collects the order.
+            //   Send to calculator — done, or this was the only drink in the sale.
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
+                onPressed: () {
+                  _addToOrder(drink, qty);
+                  Navigator.pop(ctx);
+                  Helpers.showToast('${drink.name} × $qty · '
+                      '${OrderBridge().lineCount} ${t('items')}');
+                },
+                icon: const Icon(Icons.add_shopping_cart),
+                label: Text('${t('addToOrder')} — ${CurrencyHelper.format(drink.price * qty)}'),
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
                 onPressed: () => _sendToCalculator(ctx, drink, qty),
                 icon: const Icon(Icons.point_of_sale),
-                label: Text('${t('addToOrder')} — ${CurrencyHelper.format(drink.price * qty)}'),
+                label: Text(t('scanSendToCalculator')),
               ),
             ),
           ],
@@ -195,8 +381,12 @@ class _ScannerScreenState extends State<ScannerScreen> {
       return const UpgradeRequiredView();
     }
     final primary = Theme.of(context).primaryColor;
+    final bridge = OrderBridge();
     return Scaffold(
       backgroundColor: Colors.black,
+      // The order being built. Nothing at all while it is empty, so a plain one-drink scan
+      // looks exactly as it did before this existed.
+      bottomNavigationBar: bridge.isScannerBatch ? _buildBatchBar(bridge) : null,
       appBar: AppBar(
         title: Text(t('scanTitle')),
         backgroundColor: primary,
