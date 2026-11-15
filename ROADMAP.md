@@ -1876,5 +1876,9 @@ for the vision prompt).
   so scanned orders were announced as coming from the AI assistant.
 - 10 new tests (`test/order_bridge_test.dart`) · 1 new EN/FR pair · `flutter analyze lib` 0 errors ·
   **600** tests passing · i18n **EN=1571 FR=1571**.
+- **Shipped as build 3** (`v1.1.0-build3`, 86 660 258 bytes, SHA-256 `e59023c2…`, `versionCode=3`, same
+  signing key). Publishing was again one line — `vars.APK_UPSTREAM` — and the same public route now
+  serves build 3, confirmed by hashing a download taken through it. The release API reports build 3
+  with the matching digest, so build-2 installs are offered the update.
 
 

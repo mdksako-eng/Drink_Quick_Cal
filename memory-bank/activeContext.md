@@ -2,6 +2,25 @@
 
 _Updated: 2026-11-14_
 
+## Build 3 shipped (2026-11-15)
+- `appBuild` `2` → `3` (with `pubspec.yaml` `+3`), so devices on build 2 are offered this one. Tag
+  **`v1.1.0-build3`**, asset `app-release.apk`, **86 660 258 bytes**, `versionCode='3'
+  versionName='1.1.0'` per `aapt2 dump badging`, same release key (`CN=Drink Quick Cal`, cert
+  `4dfea099…`), so it upgrades build 2 in place. SHA-256
+  **`e59023c29d0da87ab28532562ed4c6e5b226f34d6a6a015092b7c23e8a21d689`**.
+- `vars.APK_UPSTREAM` moved to the new tag and pushed (`d05d8aa`); the address a shop holds did not
+  change. **Verified through the public route**: 86 660 258 bytes, hash match, and build 2's bytes are
+  no longer served there.
+- **This time production needed no manual step after the push:** the release API already answers
+  `latestBuild: 3` with the build-3 digest, so the page publishes the hash that matches the download
+  and build-2 installs get the update notice. (Build 2 required two Render values by hand.)
+- ⚠️ Only `APP_RELEASE_NOTES` still carries build 1's wording ("First signed release…"). Cosmetic: the
+  page never shows notes — that text belongs to the in-app dialog.
+- **Trap met again, solved again:** the digest download through the Worker takes minutes and is killed
+  if another command takes the terminal — run it detached (`Start-Process curl.exe`) and poll, or the
+  "download did not complete" is an artefact of the harness, not of the route.
+
+
 ## Scan a whole order: many drinks, one cart (2026-11-14)
 - **Reported:** "the scan batch … the one that you can use the scanner to select different drinks in
   one order then send to the calculator". It did not exist. The volume control was about *quantity*
