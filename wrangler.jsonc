@@ -40,6 +40,6 @@
   // Where the installation file is kept. The script streams it, so a shop downloads from this
   // domain and never sees this address — which is the whole point of the route.
   "vars": {
-    "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build2/app-release.apk"
+    "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build3/app-release.apk"
   }
 }
