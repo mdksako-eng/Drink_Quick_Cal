@@ -2,6 +2,36 @@
 
 _Updated: 2026-11-14_
 
+## The download broke because the repository became private (2026-11-15)
+- **Reported:** *"The installation file is temporarily unavailable. Please try again in a few minutes."*
+  That sentence is `cloudflare/download-page.js`'s 503, and it was true: the route answered 503 while
+  the release, the asset, the size and the address were all intact.
+- **Cause:** the repository is now **private**, and GitHub answers **404 to anonymous requests for a
+  private repository's release assets** (hiding even their existence). The Worker fetched the asset
+  anonymously, so nothing about the release was broken — only its visibility. It worked an hour
+  earlier, which dates the change: the repository was public when build 3 was verified.
+- **Second trap, measured:** a token on the release's **web** URL still answers 404 — the private case
+  must use the **API** address, `/repos/{owner}/{repo}/releases/assets/{id}` with
+  `Accept: application/octet-stream`, which returned **206** with the same token. Anonymous to that
+  same address: 404. `browser_download_url` works only for a public repository.
+- **Fixed as a ladder** in `cloudflare/download-page.js`, tried in order: **R2** (if a bucket is bound
+  — no third party, no credential, no rate limit), then the **authenticated release asset** (the path
+  that keeps a private repository working; the asset id is looked up from `APK_REPO` +
+  `APK_RELEASE_TAG`, so a release still changes one word), then the **plain `APK_UPSTREAM`**.
+  `cache: 'no-store'` on both upstreams so a transient 404 is never remembered, and a HEAD is fetched
+  as a GET (not every far end answers HEAD) so a HEAD cannot read as an outage.
+- **Failure is now the page's job, not plain text:** the Worker redirects to `/?download=unavailable`
+  and the page shows its own bilingual notice — one copy of the copy, in both languages, with the
+  retry beside it.
+- **Owner's, two minutes, while keeping the repository private:** mint a fine-grained token with
+  **Contents: Read-only** on this repository only, then add it to the Worker as the **secret**
+  `APK_TOKEN` (dashboard → Settings → Variables and Secrets). `DOWNLOAD_PAGE.md` records it.
+- **Not possible from here:** R2 (no wrangler login on this machine — only old logs, and its token is
+  the rolled one) and the secret (never in the repo). Both are dashboard actions.
+- **Verified:** `node --check` on the Worker **exit 0** · page script parses · page pairs **30/30**
+  · `wrangler.jsonc` parses with `APK_REPO` + `APK_RELEASE_TAG` + `APK_UPSTREAM`.
+
+
 ## Build 3 shipped (2026-11-15)
 - `appBuild` `2` → `3` (with `pubspec.yaml` `+3`), so devices on build 2 are offered this one. Tag
   **`v1.1.0-build3`**, asset `app-release.apk`, **86 660 258 bytes**, `versionCode='3'

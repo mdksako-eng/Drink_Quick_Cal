@@ -68,6 +68,11 @@
   <div class="card">
     <h1 data-en="Download Drink Quick Cal" data-fr="Télécharger Drink Quick Cal"></h1>
     <p class="meta" id="versionLine" data-en="Checking which build is published&hellip;" data-fr="Vérification de la version publiée&hellip;"></p>
+
+    <!-- Shown when the installation file could not be served at all. The Worker sends the shop back
+         to this page (with ?download=unavailable) instead of answering with plain text, so this
+         wording — in both languages — lives here with the rest of the page's copy. -->
+    <p class="meta" id="downloadProblem" hidden data-en="The installation file could not be served just now. Please try again in a few minutes." data-fr="Le fichier d'installation n'a pas pu être servi pour le moment. Réessayez dans quelques minutes."></p>
     <!-- Shown only when the version check could not reach the server: the page stays up even
          then, and this row says so instead of letting it read as "no build exists". -->
     <div class="row" id="checkRow" hidden>
@@ -357,6 +362,20 @@
     renderChecking();
     checkRelease(0);
   };
+
+  // A download that could not be served comes back here: the Worker redirects to
+  // ?download=unavailable rather than answering the shop with plain text, so the wording is here.
+  try {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get('download') === 'unavailable') {
+      var problem = document.getElementById('downloadProblem');
+      if (problem) problem.hidden = false;
+      // Drop the flag, so a reload does not re-announce a failure that may be long over.
+      params.delete('download');
+      window.history.replaceState(
+        {}, '', window.location.pathname + (params.toString() ? '?' + params.toString() : ''));
+    }
+  } catch (e) { /* no URLSearchParams: the page is still usable without this */ }
 
   checkRelease(0);
 })();

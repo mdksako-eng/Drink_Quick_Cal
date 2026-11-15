@@ -141,10 +141,41 @@ fallback row only if it still cannot get through.
 ## The APK itself
 
 ~82 MB — past the 25 MiB per-asset limit for files served from here, so it is not a static asset. It
-is kept on a **GitHub Release** and the Worker *streams* it: `/app-release.apk` proxies
-`vars.APK_UPSTREAM` (`cloudflare/download-page.js`). The download bytes never touch Render, and a
-shop never sees GitHub — it holds one address that does not change between builds. Publishing a new
-build means editing that one line to the new tag; the whole flow lives in `RELEASE.md`.
+is kept on a **GitHub Release** and the Worker *streams* it from `/app-release.apk`. The download
+bytes never touch Render, and a shop never sees GitHub — it holds one address that does not change
+between builds.
+
+**This route must not depend on the repository being public** — and it once did. It fetched the
+release asset anonymously, so the day the repository went private every download answered *"The
+installation file is temporarily unavailable"* while the release, the asset and the address were all
+perfectly intact: **GitHub answers 404 to anonymous requests for a private repository's assets**, and
+hides even their existence. `cloudflare/download-page.js` now tries three ways, in order:
+
+| | Path | Needs | Why |
+|---|---|---|---|
+| 1 | **Cloudflare R2** | a bucket bound as `APK_BUCKET` | No third party, no credential, no rate limit — the one that stays correct whatever the visibility is |
+| 2 | **GitHub release asset, authenticated** | `APK_REPO` + `APK_RELEASE_TAG` (vars) + `APK_TOKEN` (secret) | The path that keeps a **private** repository working |
+| 3 | **Plain `APK_UPSTREAM`** | nothing | The original path, still right while the file is publicly readable |
+
+Whichever serves it, a failure sends the shop **back to the page** with `?download=unavailable`,
+where the page shows its own bilingual notice — so this wording lives with the rest of the copy
+rather than being answered as a wall of plain text by a Worker.
+
+### Keeping the repository private — the two-minute setup
+
+1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens** → new
+   token, **only this repository**, permission **Contents: Read-only** and nothing else.
+2. Cloudflare dashboard → the `drink-quick-cal` Worker → **Settings → Variables and Secrets** → add a
+   **secret** named `APK_TOKEN` with that value. A secret, never a plain variable — and never in this
+   repository.
+3. That is all. While no `APK_TOKEN` exists and the repository is private, this route can only answer
+   with the page's notice.
+
+### Publishing a new build
+
+`RELEASE.md` owns the flow. Here, a release means updating **`APK_RELEASE_TAG`** and `APK_UPSTREAM` in
+`wrangler.jsonc` to the new tag and pushing — the Worker redeploys and the address a shop holds never
+changes.
 
 ## Two things left alone on purpose
 

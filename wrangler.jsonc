@@ -39,7 +39,19 @@
 
   // Where the installation file is kept. The script streams it, so a shop downloads from this
   // domain and never sees this address — which is the whole point of the route.
+  //
+  // Three values, tried in this order by `cloudflare/download-page.js`, so that the file's home
+  // never depends on the repository being public:
+  //   1. an R2 bucket (binding `APK_BUCKET`, added when the bucket exists — a binding for a bucket
+  //      that does not exist fails the deploy, so it is deliberately absent until then),
+  //   2. `APK_REPO` + `APK_RELEASE_TAG` + the `APK_TOKEN` secret — the release asset read through
+  //      GitHub's API, which is what serves the file while the repository is PRIVATE,
+  //   3. `APK_UPSTREAM` — the plain address, still right while the file is publicly readable.
+  //
+  // Changing the tag is the one edit a release needs. Nothing here is a secret except APK_TOKEN.
   "vars": {
+    "APK_REPO": "mdksako-eng/Drink_Quick_Cal",
+    "APK_RELEASE_TAG": "v1.1.0-build3",
     "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build3/app-release.apk"
   }
 }
