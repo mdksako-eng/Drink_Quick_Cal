@@ -7,6 +7,13 @@ _Updated: 2026-11-14_
   `app-release.apk`, read by the Worker through the `APK_BUCKET` binding in `wrangler.jsonc`. No third
   party in the path, no credential, **nothing to expire** — and the repository's visibility cannot
   affect a download.
+- **CONFIRMED with the repository private (2026-11-15):** GitHub answers **404** to anonymous requests
+  for the release asset, no `APK_TOKEN` is set, and the download still returns 200 with 86 660 258
+  bytes hashing to build 3 (`e59023c2…`). So R2 is the rung serving it, in the exact condition all of
+  this was for — private repository, working download, nothing to renew.
+- **Trap for the next release, now documented in `RELEASE.md`:** a build published only to a GitHub
+  Release would never reach a shop, because R2 is the ladder's first rung and would keep handing out
+  the previous build — silently, with no error anywhere. Overwrite the R2 object first.
 - **The proof method is worth reusing:** `APK_UPSTREAM` was commented out for one deploy so the ladder
   could *only* reach the file through R2, then the file was downloaded through `/app-release.apk` and
   hashed — 86 660 258 bytes, SHA-256 `e59023c2…`, matching build 3. The fallback was restored straight
