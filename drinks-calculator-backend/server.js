@@ -1,5 +1,8 @@
 const express = require('express');
 const cors = require('cors');
+// 🛡️ The underpayment guard's switch, read from ONE place (utils/paymentGuard.js) so that what /health
+// reports can never disagree with the code that actually enforces it.
+const { shouldEnforce } = require('./utils/paymentGuard');
 const path = require('path');
 const { Pool } = require('pg');
 // Native bcrypt: the hashing runs on libuv's threadpool instead of the event
@@ -93,7 +96,7 @@ console.log('🔌 Connecting to PostgreSQL (Supabase)...');
 // rule — is exactly when this matters. The 2026-11-13 security fix shipped without a
 // bump, so "is the fix live?" had to be answered by probing for a 429 rather than by
 // reading /health.
-const RELEASE = '2026-11-13-security';
+const RELEASE = '2026-11-15-security-pass';
 const SERVER_STARTED_AT = new Date();
 // Used by the startup banner below. CamerPay is the only payment rail now — the
 // Notch Pay one was removed (see memory-bank/activeContext.md).
@@ -1050,7 +1053,27 @@ const bootstrapReady = (async () => {
 })();
 
 // ========== MIDDLEWARE ==========
-app.use(cors());
+// 🌐 CORS is an allowlist, not a wildcard.
+//
+// This was `cors()`, which answers `Access-Control-Allow-Origin: *` on every route — so any website
+// could call this API from a browser. Nothing here authenticates with cookies (every request carries a
+// Bearer token), so a wildcard was not exploitable by itself; it is exactly the setting that turns
+// "we do not use cookies today" into a breach the day somebody adds one.
+//
+// The only browser origins that need this are the two front doors: the Cloudflare Worker, and the
+// Render copy of the old download page. The app is not a browser, so it sends no Origin header and is
+// unaffected (requests without an Origin are allowed through below).
+const ALLOWED_ORIGINS = [
+  'https://drink-quick-cal.mbundaderick.workers.dev',
+  'https://drink-quick-cal-kja1.onrender.com',
+];
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  credentials: false,
+}));
 // 🛡️ Hardening headers (see utils/securityHeaders.js for what is deliberately NOT set:
 // the CSP and COEP would break the public legal/download pages).
 app.use(securityHeaders());
@@ -2825,12 +2848,12 @@ app.get('/', (req, res) => {
 app.get('/health', async (req, res) => {
   try {
     await pool.query('SELECT NOW()');
-    const count = await pool.query('SELECT COUNT(*) FROM users');
     res.json({
       success: true,
       status: '✅ ONLINE',
       database: '✅ CONNECTED',
-      users: parseInt(count.rows[0].count),
+      // No user count. This route is public, and how many accounts exist is not something a stranger
+      // needs to know — it was published here until 2026-11-15.
       // 🏷️ Which build is running and how long ago it started. `uptimeSeconds`
       // resets on every deploy, so "did my push actually deploy?" is answerable.
       release: RELEASE,
@@ -2845,22 +2868,25 @@ app.get('/health', async (req, res) => {
         // every other route is capped at 1 MB.
         jsonBodyLimit: '1mb (12mb on /api/ai)',
         ownerSelfHeal: true,
+        // ⚠️ Present ONLY when the guard is disabled: a security control that can be silently off is
+        // worse than one that cannot be off. `PAYMENTS_ALLOW_UNDERPAYMENT=true` (or the legacy
+        // `NOTCHPAY_ALLOW_UNDERPAYMENT=true`) turns underpayment enforcement off for every provider.
+        // While the guard is on, a stranger reading this public route learns nothing from it.
+        ...(shouldEnforce() ? {} : { underpaymentGuard: '⚠️ DISABLED by environment' }),
       },
     });
   } catch (e) {
-    res.json({ success: true, status: '⚠️ ONLINE', database: '❌ DISCONNECTED', error: e.message });
+    // Logged, not returned. A driver error can name tables, columns or hosts, and this route is public.
+    console.error('❌ /health: database check failed:', e.message);
+    res.json({ success: true, status: '⚠️ ONLINE', database: '❌ DISCONNECTED' });
   }
 });
 
-app.get('/debug-db', async (req, res) => {
-  try {
-    const count = await pool.query('SELECT COUNT(*) FROM users');
-    const cols = await pool.query("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'users' AND table_schema = 'public' ORDER BY ordinal_position");
-    res.json({ success: true, users: { total: parseInt(count.rows[0].count) }, columns: cols.rows });
-  } catch (e) {
-    res.json({ success: false, error: e.message });
-  }
-});
+// 🚫 A `/debug-db` route used to live here. It answered to anyone, with no session, with the total
+// number of users and the full column list of the `users` table — precisely the reconnaissance needed
+// to attack the login endpoints, published over HTTP to whoever asked. Removed 2026-11-15. If the
+// schema is needed, read it in Supabase; it does not belong on a public route.
+
 
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
@@ -2871,7 +2897,7 @@ app.get('/api/auth/confirm-email', async (req, res) => {
   try {
     const { email, code } = req.query;
     
-    console.log(`📧 Verification request: email=${email}, code=${code}`);
+    console.log(`📧 Verification request received (the code is deliberately not logged)`);
     
     if (!email || !code) {
       return res.status(400).send(`

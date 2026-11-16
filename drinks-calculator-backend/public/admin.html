@@ -218,13 +218,10 @@
             elements.viewOnlineBtn.addEventListener('click', toggleOnlineView);
             elements.autoRefreshToggle.addEventListener('change', toggleAutoRefresh);
             
-            // Auto-login if token in URL
-            const urlParams = new URLSearchParams(window.location.search);
-            const token = urlParams.get('token');
-            if (token) {
-                elements.passwordInput.value = token;
-                setTimeout(login, 500);
-            }
+            // 🚫 An `?token=` in the URL used to be put into the password field and submitted
+            // automatically. A credential in a query string is written to browser history, to the
+            // server's request log and to the Referer header of anything the page loads — it leaks
+            // everywhere a typed password never does. Removed 2026-11-15: sign in by typing it.
             
             // Also allow Enter key to login
             elements.passwordInput.addEventListener('keypress', function(e) {
