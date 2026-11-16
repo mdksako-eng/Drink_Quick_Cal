@@ -153,9 +153,16 @@ hides even their existence. `cloudflare/download-page.js` now tries three ways, 
 
 | | Path | Needs | Why |
 |---|---|---|---|
-| 1 | **Cloudflare R2** | a bucket bound as `APK_BUCKET` | No third party, no credential, no rate limit — the one that stays correct whatever the visibility is |
-| 2 | **GitHub release asset, authenticated** | `APK_REPO` + `APK_RELEASE_TAG` (vars) + `APK_TOKEN` (secret) | The path that keeps a **private** repository working |
+| 1 | **Cloudflare R2** ✅ **live** | bucket `drink-quick-cal-apk`, bound as `APK_BUCKET` | No third party, no credential, no rate limit — the one that stays correct whatever the visibility is |
+| 2 | **GitHub release asset, authenticated** | `APK_REPO` + `APK_RELEASE_TAG` (vars) + `APK_TOKEN` (secret) | The other way to keep a **private** repository working; no token is needed now R2 serves |
 | 3 | **Plain `APK_UPSTREAM`** | nothing | The original path, still right while the file is publicly readable |
+
+**R2 is the home (2026-11-15).** The bucket `drink-quick-cal-apk` holds the installation file as
+`app-release.apk`, and the Worker reads it through the `APK_BUCKET` binding — nothing expires, and
+nothing about GitHub's visibility can break it. Proven rather than assumed: `APK_UPSTREAM` was
+commented out for one deploy so R2 was the *only* possible source, the file was downloaded through
+`/app-release.apk` and hashed — 86 660 258 bytes, SHA-256 `e59023c2…`, matching the published build 3.
+With R2 serving, the token path is optional: it exists in case the bucket is ever unreachable.
 
 Whichever serves it, a failure sends the shop **back to the page** with `?download=unavailable`,
 where the page shows its own bilingual notice — so this wording lives with the rest of the copy
@@ -176,15 +183,19 @@ being used) · a missing asset and a missing token each falling through · every
 shop to the page with `?download=unavailable` · a HEAD fetched as a GET · and `cache: 'no-store'` on
 both upstreams. A ladder nobody tests is three assumptions.
 
-### Keeping the repository private — the two-minute setup
+### Keeping the repository private — done, with R2 (2026-11-15)
 
-1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens** → new
-   token, **only this repository**, permission **Contents: Read-only** and nothing else.
-2. Cloudflare dashboard → the `drink-quick-cal` Worker → **Settings → Variables and Secrets** → add a
-   **secret** named `APK_TOKEN` with that value. A secret, never a plain variable — and never in this
-   repository.
-3. That is all. While no `APK_TOKEN` exists and the repository is private, this route can only answer
-   with the page's notice.
+The installation file lives in **Cloudflare R2**, bucket `drink-quick-cal-apk`, object name
+`app-release.apk`, read by the Worker through the `APK_BUCKET` binding. **Nothing to expire, and no
+token is required.** The bucket is private — the binding is the only door in — and the repository's
+visibility has no effect on downloads at all.
+
+To replace the file (a new build), overwrite that object with the new APK and update
+`APK_RELEASE_TAG` + `APK_UPSTREAM` in `wrangler.jsonc` to the new tag; the address a shop holds never
+changes.
+
+Still optional: the `APK_TOKEN` secret (a fine-grained token, **Contents: Read-only**, added in the
+Cloudflare dashboard) makes the second rung work and is only reached if R2 cannot be read.
 
 ### Publishing a new build
 

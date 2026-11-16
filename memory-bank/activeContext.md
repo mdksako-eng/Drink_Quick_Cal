@@ -2,7 +2,26 @@
 
 _Updated: 2026-11-14_
 
-## The download broke because the repository became private (2026-11-15)
+## R2 is the installation file's home — the repository can stay private (2026-11-15)
+- **Done, and proven rather than assumed.** The APK lives in the R2 bucket `drink-quick-cal-apk` as
+  `app-release.apk`, read by the Worker through the `APK_BUCKET` binding in `wrangler.jsonc`. No third
+  party in the path, no credential, **nothing to expire** — and the repository's visibility cannot
+  affect a download.
+- **The proof method is worth reusing:** `APK_UPSTREAM` was commented out for one deploy so the ladder
+  could *only* reach the file through R2, then the file was downloaded through `/app-release.apk` and
+  hashed — 86 660 258 bytes, SHA-256 `e59023c2…`, matching build 3. The fallback was restored straight
+  after (`033be36`). R2 answering on the first try also proves the binding deploy succeeded, the bucket
+  exists, and the object name is exactly `app-release.apk`.
+- **The token route is now optional**: it stays as the ladder's second rung, but nothing is blocked on
+  a fine-grained token or on its expiry date — the trade-off that made R2 the right answer for a
+  repository that must stay private.
+- **The earlier binding commit (`ee7af7b`) had to be reverted** (`644f6d2`): a binding for a bucket
+  that does not exist fails **every** deploy, which would have frozen the front door — the page and the
+  legal pages — until someone noticed. The binding went back in only once the bucket was confirmed.
+- Bucket settings chosen: private (the binding is the only door in), Standard storage class, location
+  left Automatic, no jurisdiction restriction.
+
+
 - **Reported:** *"The installation file is temporarily unavailable. Please try again in a few minutes."*
   That sentence is `cloudflare/download-page.js`'s 503, and it was true: the route answered 503 while
   the release, the asset, the size and the address were all intact.
