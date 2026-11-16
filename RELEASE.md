@@ -75,11 +75,16 @@ git ls-files "*.jks" "*.keystore"              # must print nothing
    ```powershell
    Get-FileHash build\app\outputs\flutter-apk\app-release.apk -Algorithm SHA256
    ```
-6. **Publish the file** as an asset named `app-release.apk` on a GitHub Release (a Release asset is
-   the simplest place to *keep* it), then point the front door at it: change the single
-   `vars.APK_UPSTREAM` line in `wrangler.jsonc` to the new tag and push. The Worker streams those
-   bytes at `/app-release.apk`, so a shop never sees GitHub. Now set the environment on Render and
-   deploy:
+6. **Publish the file in BOTH places the front door looks, in this order:**
+   - **R2 — this is what actually serves the download.** Overwrite the object in the
+     `drink-quick-cal-apk` bucket with the new APK, named exactly `app-release.apk`. Skipping this is
+     the one way to publish a build that no shop ever receives, because R2 is the ladder's first rung
+     and it will keep handing out the previous build.
+   - **GitHub Release — kept as the fallback.** Upload the asset named `app-release.apk` as before, and
+     update `APK_RELEASE_TAG` + `APK_UPSTREAM` in `wrangler.jsonc` to the new tag, then push.
+
+   The Worker streams whatever R2 holds at `/app-release.apk`, so a shop never sees GitHub and the
+   address it holds never changes. Now set the environment on Render and deploy:
 
    | Variable | Value |
    |---|---|
