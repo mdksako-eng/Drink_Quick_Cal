@@ -59,10 +59,9 @@
   // Changing the tag is the one edit a release needs. Nothing here is a secret except APK_TOKEN.
   "vars": {
     "APK_REPO": "mdksako-eng/Drink_Quick_Cal",
-    "APK_RELEASE_TAG": "v1.1.0-build3"
-    // APK_UPSTREAM is commented out for ONE deploy on purpose: with it absent the ladder can only
-    // reach the installation file through R2, so "is R2 actually serving?" becomes a question with
-    // an answer instead of an assumption. Restored immediately after the check.
-    // "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build3/app-release.apk"
+    "APK_RELEASE_TAG": "v1.1.0-build3",
+    // Kept as the last rung of the ladder: reached only if R2 and the authenticated asset both fail,
+    // and only reachable at all while the file sits somewhere publicly readable.
+    "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build3/app-release.apk"
   }
 }
