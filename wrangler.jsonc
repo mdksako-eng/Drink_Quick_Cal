@@ -37,6 +37,18 @@
     "binding": "ASSETS"
   },
 
+  // Where the installation file lives once it is here: a bucket in this account, read through a
+  // binding, and the ladder's preferred path — no third party, no credential to expire, no rate
+  // limit, and correct whatever the repository's visibility happens to be.
+  //
+  // A binding for a bucket that does not exist FAILS THE DEPLOY, so this block is only added once
+  // the bucket exists: Cloudflare → R2 → drink-quick-cal-apk → upload the file as
+  // `app-release.apk` (cloudflare/download-page.js reads that key, and names it in APK_KEY if it
+  // ever has to change).
+  "r2_buckets": [
+    { "binding": "APK_BUCKET", "bucket_name": "drink-quick-cal-apk" }
+  ],
+
   // Where the installation file is kept. The script streams it, so a shop downloads from this
   // domain and never sees this address — which is the whole point of the route.
   //
