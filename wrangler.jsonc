@@ -37,20 +37,18 @@
     "binding": "ASSETS"
   },
 
-  // Where the installation file lives once it is here: a bucket in this account, read through a
-  // binding, and the ladder's preferred path — no third party, no credential to expire, no rate
-  // limit, and correct whatever the repository's visibility happens to be.
+  // The installation file's home, once it is in a bucket: an `r2_buckets` binding named APK_BUCKET is
+  // FIRST in the ladder in cloudflare/download-page.js. It is not switched on yet, on purpose — a
+  // binding for a bucket that does not exist FAILS THE DEPLOY, which would stop the front door from
+  // receiving any update until it is fixed. Uncomment the two lines the moment Cloudflare → R2 holds
+  // `drink-quick-cal-apk` with the installation file uploaded as `app-release.apk`:
   //
-  // A binding for a bucket that does not exist FAILS THE DEPLOY, so this block is only added once
-  // the bucket exists: Cloudflare → R2 → drink-quick-cal-apk → upload the file as
-  // `app-release.apk` (cloudflare/download-page.js reads that key, and names it in APK_KEY if it
-  // ever has to change).
-  "r2_buckets": [
-    { "binding": "APK_BUCKET", "bucket_name": "drink-quick-cal-apk" }
-  ],
-
-  // Where the installation file is kept. The script streams it, so a shop downloads from this
-  // domain and never sees this address — which is the whole point of the route.
+  //   "r2_buckets": [
+  //     { "binding": "APK_BUCKET", "bucket_name": "drink-quick-cal-apk" }
+  //   ],
+  //
+  // Where the installation file is kept for now. The script streams it, so a shop downloads from
+  // this domain and never sees this address — which is the whole point of the route.
   //
   // Three values, tried in this order by `cloudflare/download-page.js`, so that the file's home
   // never depends on the repository being public:
