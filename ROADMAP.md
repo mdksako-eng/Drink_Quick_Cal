@@ -1876,9 +1876,43 @@ for the vision prompt).
   so scanned orders were announced as coming from the AI assistant.
 - 10 new tests (`test/order_bridge_test.dart`) · 1 new EN/FR pair · `flutter analyze lib` 0 errors ·
   **600** tests passing · i18n **EN=1571 FR=1571**.
-- **Shipped as build 3** (`v1.1.0-build3`, 86 660 258 bytes, SHA-256 `e59023c2…`, `versionCode=3`, same
-  signing key). Publishing was again one line — `vars.APK_UPSTREAM` — and the same public route now
-  serves build 3, confirmed by hashing a download taken through it. The release API reports build 3
-  with the matching digest, so build-2 installs are offered the update.
+## Security pass: the public schema leak, the wildcard CORS, and RLS settled (2026-11-15)
+- **A public route was publishing the `users` schema.** `/debug-db` answered anyone, with no session,
+  with the total number of users and every column of the `users` table — precisely the reconnaissance
+  needed to attack the login endpoints. It was a debugging leftover; the route is **deleted** and
+  answers **404** in production. Found by reading the code for this pass, not by a scanner.
+- **`/health` published the user count too**, and returned raw database error messages on failure
+  (which can name tables, columns or hosts) to an unauthenticated caller. The count is gone; the error
+  is now logged, not returned.
+- **CORS was `app.use(cors())` — a wildcard on every route.** Not exploitable as it stood (every
+  request carries a Bearer token, nothing uses cookies), but it is exactly the setting that turns "we
+  do not use cookies today" into a breach the day somebody adds one. Replaced with an allowlist: the
+  Cloudflare front door and the Render copy of the old download page. Requests with no `Origin` (the
+  app, curl, health checks) are unaffected. Verified live: an unknown origin gets **no** ACAO header,
+  the front door gets its own.
+- **`/api/auth/confirm-email` logged the verification code and the email address.** A code in a log
+  file is a working credential; the line now records only that a request arrived. A sweep of every
+  `console.*` mentioning password/token/secret/code found no other instance — the rest were already
+  redacted or descriptive.
+- **`admin.html` accepted the password as `?token=` in the URL** and submitted it automatically. A
+  credential in a query string is written to browser history, the server's request log and the
+  `Referer` header. Removed: sign in by typing it.
+- **`RELEASE` → `2026-11-15-security-pass`**; deployed and verified live (marker, 404 on the removed
+  route, both CORS directions, and the guard line below).
+- **The underpayment guard is now verifiable from outside.** `/health` shows a warning **only** when
+  `shouldEnforce()` is false (one source of truth, `utils/paymentGuard.js`). Production shows nothing —
+  so `PAYMENTS_ALLOW_UNDERPAYMENT` / `NOTCHPAY_ALLOW_UNDERPAYMENT` are **not** disabling it. That closes
+  an owner item that previously needed dashboard access.
+- **RLS, settled from the code rather than guessed.** A first audit pass looked alarming and was wrong
+  twice over: a regex that broke on `public.`-qualified names, then prose in comments read as table
+  names. The truth: **28 tables** have RLS scripts in `sql/`, and `server.js` **enforces RLS +
+  `REVOKE … FROM anon, authenticated` at every boot** for `subscriptions`, `app_flags`, `refunds`,
+  `audit_log` and `legal_acceptances` — self-healing, with the backend connecting as table owner so it
+  bypasses RLS by design. A prior audit (recorded in that code, 2026-10-24) closed the same class of
+  gap. Confirmation for a human: the boot log prints `✅ RLS enabled …`.
+- Verified: `node --check server.js` exit 0 · **55 suites / 729 backend tests passing** ·
+  `/debug-db` 404 · no ACAO for an unknown origin · the front door's own origin allowed.
+
+
 
 

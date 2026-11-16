@@ -2,6 +2,30 @@
 
 _Updated: 2026-11-14_
 
+## Security pass (2026-11-15): a public schema leak, wildcard CORS, and RLS settled
+- **`/debug-db` was publishing the `users` schema to anyone** — user count plus every column name, with
+  no session, on a public route. Deleted; **404 in production, verified**. Also removed from `/health`:
+  the user count, and raw driver errors on failure (they can name tables, columns or hosts).
+- **CORS was a wildcard** (`app.use(cors())` → `*` on every route). Not exploitable while nothing uses
+  cookies, but replaced with an allowlist (front door + the Render copy of the old download page).
+  Verified live both ways: unknown origin gets no ACAO header, the front door gets its own.
+- **`/api/auth/confirm-email` logged the verification code** (a code in a log is a credential) and
+  **`admin.html` took the password as `?token=`** (browser history, request logs, `Referer`). Both
+  removed. A sweep of every `console.*` naming password/token/secret/code found nothing else.
+- **`RELEASE` → `2026-11-15-security-pass`**, deployed and confirmed live.
+- **The underpayment guard is now self-announcing**: `/health` shows a warning only when
+  `shouldEnforce()` is false (one source of truth). Production shows nothing → the guard is **on**, which
+  closes that owner question without dashboard access.
+- **RLS: comprehensive, and enforced by the server itself.** 28 tables carry scripts in `sql/`, and
+  `server.js` runs `ALTER TABLE … ENABLE ROW LEVEL SECURITY` + `REVOKE … FROM anon, authenticated` at
+  every boot for `subscriptions`, `app_flags`, `refunds`, `audit_log`, `legal_acceptances` — idempotent
+  and self-healing, with the backend as table owner (bypassing RLS by design).
+- ⚠️ **Two false leads I caught before reporting them** (worth knowing, because both looked like holes):
+  an audit regex that missed `public.`-qualified names, and prose in comments being read as table names
+  ("data from another table"). Neither survived checking against the code.
+- Gates: `node --check server.js` exit 0 · **729 backend tests passing** · live probes above.
+
+
 ## R2 is the installation file's home — the repository can stay private (2026-11-15)
 - **Done, and proven rather than assumed.** The APK lives in the R2 bucket `drink-quick-cal-apk` as
   `app-release.apk`, read by the Worker through the `APK_BUCKET` binding in `wrangler.jsonc`. No third
