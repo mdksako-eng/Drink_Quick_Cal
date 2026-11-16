@@ -37,18 +37,16 @@
     "binding": "ASSETS"
   },
 
-  // The installation file's home, once it is in a bucket: an `r2_buckets` binding named APK_BUCKET is
-  // FIRST in the ladder in cloudflare/download-page.js. It is not switched on yet, on purpose — a
-  // binding for a bucket that does not exist FAILS THE DEPLOY, which would stop the front door from
-  // receiving any update until it is fixed. Uncomment the two lines the moment Cloudflare → R2 holds
-  // `drink-quick-cal-apk` with the installation file uploaded as `app-release.apk`:
-  //
-  //   "r2_buckets": [
-  //     { "binding": "APK_BUCKET", "bucket_name": "drink-quick-cal-apk" }
-  //   ],
-  //
-  // Where the installation file is kept for now. The script streams it, so a shop downloads from
-  // this domain and never sees this address — which is the whole point of the route.
+  // The installation file's home: an `r2_buckets` binding named APK_BUCKET, FIRST in the ladder in
+  // cloudflare/download-page.js. A private bucket read through a binding — no third party, no
+  // credential to expire, no rate limit — and it keeps working whatever the repository's visibility
+  // happens to be, which is the whole reason it is preferred.
+  "r2_buckets": [
+    { "binding": "APK_BUCKET", "bucket_name": "drink-quick-cal-apk" }
+  ],
+
+  // Where the installation file is kept as a last resort. The script streams it, so a shop downloads
+  // from this domain and never sees this address — which is the whole point of the route.
   //
   // Three values, tried in this order by `cloudflare/download-page.js`, so that the file's home
   // never depends on the repository being public:
@@ -61,7 +59,10 @@
   // Changing the tag is the one edit a release needs. Nothing here is a secret except APK_TOKEN.
   "vars": {
     "APK_REPO": "mdksako-eng/Drink_Quick_Cal",
-    "APK_RELEASE_TAG": "v1.1.0-build3",
-    "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build3/app-release.apk"
+    "APK_RELEASE_TAG": "v1.1.0-build3"
+    // APK_UPSTREAM is commented out for ONE deploy on purpose: with it absent the ladder can only
+    // reach the installation file through R2, so "is R2 actually serving?" becomes a question with
+    // an answer instead of an assumption. Restored immediately after the check.
+    // "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build3/app-release.apk"
   }
 }
