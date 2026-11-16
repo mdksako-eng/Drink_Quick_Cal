@@ -161,6 +161,21 @@ Whichever serves it, a failure sends the shop **back to the page** with `?downlo
 where the page shows its own bilingual notice — so this wording lives with the rest of the copy
 rather than being answered as a wall of plain text by a Worker.
 
+### The ladder is covered by tests
+
+`cloudflare/download-page.test.mjs` — 7 tests, no credentials and no network (both the upstream
+`fetch` and the `env` are stubs), run with:
+
+```powershell
+node --test cloudflare/download-page.test.mjs
+```
+
+They pin exactly what this incident taught: R2 preferred when a bucket is bound · a **private**
+repository served through the release lookup plus `application/octet-stream` (and the web URL *not*
+being used) · a missing asset and a missing token each falling through · every way failing sending the
+shop to the page with `?download=unavailable` · a HEAD fetched as a GET · and `cache: 'no-store'` on
+both upstreams. A ladder nobody tests is three assumptions.
+
 ### Keeping the repository private — the two-minute setup
 
 1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens** → new
