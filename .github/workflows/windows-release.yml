@@ -1,0 +1,48 @@
+name: Windows desktop build
+
+# Manual only, plus release tags. A windows-latest runner bills at 2x minutes on
+# a private repo, so this must never fire on every push.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same stable version as the machine that produces the APKs, so behaviour
+      # does not drift between the two builds.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.7'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # The repo carries pre-existing warnings/infos and exits non-zero for
+      # them, so this is informational; the build below is the real gate.
+      - name: 'Analyse (expected: 0 errors, some pre-existing noise)'
+        run: flutter analyze lib
+        continue-on-error: true
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      # The whole Release folder is the deliverable (exe + flutter_windows.dll
+      # + data/), not the .exe alone.
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath drink-quick-cal-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drink-quick-cal-windows-x64
+          path: drink-quick-cal-windows-x64.zip
+          retention-days: 30

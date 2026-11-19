@@ -2,6 +2,23 @@
 
 _Updated: 2026-11-14_
 
+## Windows desktop (2026-11-18): code fixed, toolchain still missing
+- A Windows build **would not have started**: `main()` awaits `NotificationService().initialize()`
+  before `runApp`, and `flutter_local_notifications` has no Windows implementation, so it threw
+  `MissingPluginException` and `runApp` was never reached. `os_notifications_io.dart` now returns
+  early on Windows (`_supported = false`); the in-app notification centre is the channel there.
+- `Helpers.showToast` fell through to `fluttertoast` (also no Windows implementation) → silent.
+  It now shows a Material `SnackBar` via `scaffoldMessengerKey` (new `lib/utils/app_keys.dart`,
+  wired into the `MaterialApp`). Guarded with `!kIsWeb`, because a Windows *browser* also reports
+  `TargetPlatform.windows` while fluttertoast does support web.
+- `mobile_scanner` is the third and last Windows gap; both scanner screens already had an
+  `errorBuilder`, so they degrade to their camera-error state — no change needed.
+- **Cannot build here**: `vswhere.exe` absent (no Visual Studio/Build Tools at all) and `C:` has
+  only 3.2 GB free against ~7–10 GB for the C++ workload. `.github/workflows/windows-release.yml`
+  builds it on `windows-latest` instead (manual + `v*` tags only, 2× minutes on a private repo).
+  Details in `WINDOWS.md`.
+- Validated: `flutter analyze` → **no issues in the four touched files**; `flutter test` → 600 pass.
+
 ## Security pass (2026-11-15): a public schema leak, wildcard CORS, and RLS settled
 - **`/debug-db` was publishing the `users` schema to anyone** — user count plus every column name, with
   no session, on a public route. Deleted; **404 in production, verified**. Also removed from `/health`:

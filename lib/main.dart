@@ -41,6 +41,7 @@ import 'package:drinks_calculator_fixed/widgets/legal_consent_gate.dart';
 import 'package:drinks_calculator_fixed/widgets/plan_gate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
+import 'package:drinks_calculator_fixed/utils/app_keys.dart';
 import 'theme/app_theme.dart';
 
 // Global navigator key for showing dialogs from anywhere
@@ -289,6 +290,7 @@ class MyAppState extends State<MyApp> {
             builder: (context, lang, _) => MaterialApp(
               key: ValueKey('app_$lang'),
               navigatorKey: navigatorKey,
+              scaffoldMessengerKey: scaffoldMessengerKey,
               title: t('appWindowTitle'),
               debugShowCheckedModeBanner: false,
               theme: _buildLightTheme(primaryColor,
