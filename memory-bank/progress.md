@@ -361,6 +361,26 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
 - App: `ApiConfig.legalPage()` now uses `legalBaseUrl` (the front door); older builds follow the redirect.
 - Gates: backend **729**, Flutter **590**, analyze **0 errors**, page i18n **21/21**.
 
+## Voice intents — talking to the ardoise (2026-11-26, parser landed)
+- New `lib/utils/voice_intents.dart` + `test/voice_intents_test.dart` (**28 tests**): one spoken
+  sentence becomes ONE draft — sale, credit, repayment, crate out/back, refund, restock or balance —
+  reusing `AIOrderParser`, `TextSearch.fold` and `OrderLimits` with no new dependency.
+- The value is in what it **refuses**: money below 100 only when francs/mille/k is named, a crate with
+  no direction is flagged rather than assumed silently, an unknown customer is a hint the screen must
+  resolve, and "tu" is never treated as two. Every refusal is a test.
+- Flutter **634 tests** (was 600), `flutter analyze lib` no new `error -`, 28 new i18n keys in both
+  maps (EN=1599 / FR=1599). A mic on `customer_ledger_screen.dart` drafts credit / payment / balance,
+  confirms before writing, re-prices from the catalogue (and refuses when it cannot), and keeps the
+  manager's credit-limit override. `utils/voice_intent_text.dart` + 6 tests guarantee every intent and
+  note has a real translation instead of showing its raw key.
+
+## AI loading rebuilt to look like a real assistant (2026-11-26)
+- `ai_thinking_indicator.dart`: the black pill + three dots became a sweeping gradient shimmer over
+  the label, a glowing four-point sparkle (CustomPainter, no dependency) and two skeleton lines.
+  `MediaQuery.disableAnimations` stops the looping; the listening spinner became a mic halo
+  (`AiListeningPulse`). 7 widget tests, one of which asserts there is **no** `CircularProgressIndicator`.
+- Flutter **641 tests**, analyze no new errors.
+
 ## Not started
 
 
@@ -386,3 +406,19 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
   `Not in your catalogue` is found. "The string is missing" therefore proves nothing on its own, and
   reads as a stale build when the build is fine. Search both views (UTF-16 decoded at *both* byte
   alignments) — verified on build 2, where only the odd alignment matched.
+- **"Mobile data on, no internet" (2026-11-27).** `connectivity_plus` reports the interface, so the
+  app used to declare itself online on a dead connection. Truth now comes from
+  `ConnectionStatusRules.resolve` (`lib/utils/connection_status.dart`, 12 tests), where `unknown` is
+  not online; the AI screen refuses in one line via `ConnectivityProbe.canReachServer()` instead of
+  spinning through its timeout. The offline banner is still **per screen body**, never
+  `MaterialApp.builder`: it would cover every AppBar *and* have no `ScaffoldMessenger` above the
+  Navigator. Flutter suite **653**.
+- **Build 4 re-keyed (2026-11-27).** The keystore that signed builds 2–3 lived in
+  `%TEMP%\dq-key-test\` and was wiped, so `:app:validateSigningRelease` failed and no upgrade could be
+  signed. Nothing was recoverable (machine, Recycle Bin, all git refs/tags, release assets; there is
+  no `.github/`, so no Actions secrets). Build 4 is signed with a new key
+  (`c911a03d…9c5f`, kept in `%USERPROFILE%\drinkquick-keys\`), which means **one** uninstall for
+  shops on build 3 and in-place updates again afterwards. `create_release_key.ps1` now refuses a
+  `%TEMP%` KeyDir, and `RELEASE.md` lists the cert digest per build. Not yet uploaded: Wrangler has no
+  credentials on this machine, so R2 still serves build 3.
+

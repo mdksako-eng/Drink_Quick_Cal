@@ -9,6 +9,7 @@ import 'package:drinks_calculator_fixed/providers/auth_provider.dart';
 import 'package:drinks_calculator_fixed/providers/drink_provider.dart';
 import 'package:drinks_calculator_fixed/providers/order_provider.dart';
 import 'package:drinks_calculator_fixed/providers/inventory_provider.dart';
+import '../utils/connection_status.dart';
 import '../utils/i18n.dart';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
@@ -31,9 +32,16 @@ class OfflineIndicator extends StatefulWidget {
 class _OfflineIndicatorState extends State<OfflineIndicator>
     with SingleTickerProviderStateMixin {
   // ========== CONNECTIVITY STATE ==========
-  bool _isOffline = false;
+  // ONE value instead of two booleans. "Mobile data on, no internet" had nowhere to live in
+  // the old pair (`_isOffline`, `_isSlowConnection`) — which is precisely why the banner
+  // stayed quiet in that case. See utils/connection_status.dart.
+  ConnectionStatus _status = ConnectionStatus.unknown;
   bool _isChecking = true;
-  bool _isSlowConnection = false;
+
+  /// The server cannot be reached: no interface at all, OR an interface with no internet.
+  bool get _isOffline => ConnectionStatusRules.blocksServerActions(_status);
+
+  bool get _isSlowConnection => _status == ConnectionStatus.slow;
 
   // ========== ANIMATION ==========
   late AnimationController _slideController;
@@ -42,6 +50,13 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
   // ========== TIMERS ==========
   Timer? _qualityCheckTimer;
   Timer? _hideTimer;
+
+  /// True when an ancestor already owns the banner (the global indicator is mounted in
+  /// `MaterialApp.builder`, above the Navigator, so every pushed screen is its
+  /// descendant). A nested instance renders its child and monitors NOTHING — otherwise
+  /// each screen would run its own health probe every ten seconds and paint a second
+  /// banner on top of the first.
+  bool _nested = false;
 
   @override
   void initState() {
@@ -64,28 +79,42 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
 
     // ✅ Listen to connectivity changes
     Connectivity().onConnectivityChanged.listen((result) {
-      final isOffline = result == ConnectivityResult.none;
+      final interfaceUp = result != ConnectivityResult.none;
 
-      if (_isOffline != isOffline) {
+      if (_nested) return; // an ancestor owns the banner
+
+      // 🔌 An interface going DOWN is immediate: there is nothing to ask.
+      if (!interfaceUp) {
+        if (_status == ConnectionStatus.noInterface) return;
         setState(() {
-          _isOffline = isOffline;
+          _status = ConnectionStatus.noInterface;
           _isChecking = false;
         });
-
-        if (isOffline) {
-          _showOfflineToast();
-          _slideController.forward();
-        } else {
-          _showOnlineToast();
-          _hideBannerAfterDelay();
-        }
+        _showWarningToast(ConnectionStatus.noInterface);
+        _slideController.forward();
+        return;
       }
+
+      // An interface coming UP is only a HINT. "Mobile data is on" arrives here as a
+      // non-none result even when nothing reaches the internet (no credit, dead mast,
+      // Wi-Fi with no uplink) — the old code flipped straight to online on this event,
+      // hid the banner and announced "Back online!" on a phone with no internet at all.
+      // Now it earns a probe, and only the probe may say we are online.
+      _checkConnectionQuality(announceRecovery: true);
     });
 
     // ✅ Check connection quality periodically
     _qualityCheckTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
+      if (_nested) return; // an ancestor owns the banner and the probe
       _checkConnectionQuality();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Only now can we see the ancestors: one banner per tree.
+    _nested = context.findAncestorStateOfType<_OfflineIndicatorState>() != null;
   }
 
   @override
@@ -101,10 +130,10 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
   // ============================================================
 
   Future<void> _checkConnectivity() async {
-    var offline = false;
+    var interfaceUp = true; // an unreadable interface is unknown — the probe decides
     try {
       final result = await Connectivity().checkConnectivity();
-      offline = result == ConnectivityResult.none;
+      interfaceUp = result != ConnectivityResult.none;
     } catch (e) {
       // No plugin on this platform (desktop/web) or a refused call. That is UNKNOWN, not
       // "online": the health probe below still decides. What must not happen is leaving
@@ -114,16 +143,19 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
     }
 
     if (!mounted) return;
-    setState(() {
-      _isOffline = offline;
-      _isChecking = false; // on EVERY path, so the banner can never be stuck "checking"
-    });
 
-    if (offline) {
+    if (!interfaceUp) {
+      setState(() {
+        _status = ConnectionStatus.noInterface;
+        _isChecking = false; // on EVERY path, so the banner can never be stuck "checking"
+      });
       _slideController.forward();
-    } else {
-      await _checkConnectionQuality();
+      return;
     }
+
+    // An interface (or an unreadable one) is only a hint: ask the server and let the
+    // answer decide. This is what catches "mobile data on, internet absent".
+    await _checkConnectionQuality();
   }
 
   /// Is the backend actually reachable, and how fast?
@@ -133,9 +165,12 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
   /// returned early leaving `_isChecking` true for good, and a timeout or socket error was
   /// swallowed by the catch — so the banner never appeared exactly when it was needed. A
   /// failed probe IS the offline signal now, and every exit clears the checking flag.
-  Future<void> _checkConnectionQuality() async {
-    var offline = false;
-    double? quality;
+  Future<void> _checkConnectionQuality({bool announceRecovery = false}) async {
+    // An ancestor owns the banner and the probe; asking as well would double the traffic.
+    if (_nested) return;
+
+    bool? answered;
+    int? latencyMs;
 
     try {
       // Measure real internet latency by pinging the backend.
@@ -144,55 +179,56 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
           .get(Uri.parse('${ApiConfig.baseUrl}/health'))
           .timeout(const Duration(seconds: 6));
       stopwatch.stop();
-
-      if (resp.statusCode == 200) {
-        quality = _calculateQuality(stopwatch.elapsedMilliseconds);
-      } else {
-        offline = true; // it answered, but not with health
-      }
-    } catch (e) {
-      offline = true; // no answer at all
+      latencyMs = stopwatch.elapsedMilliseconds;
+      answered = resp.statusCode == 200; // answered, but not with health = unreachable
+    } catch (_) {
+      answered = false; // no answer at all
     }
 
     if (!mounted) return;
 
-    final becameOffline = offline && !_isOffline;
-    final slow = quality != null && quality < 0.5;
-    final becameSlow = slow && !_isSlowConnection;
+    final previous = _status;
+    final next = ConnectionStatusRules.resolve(
+      interfaceUp: true,
+      answered: answered,
+      latencyMs: latencyMs,
+    );
+    final blocking = ConnectionStatusRules.blocksServerActions(next);
+    final slow = next == ConnectionStatus.slow;
 
     // Only rebuild when something actually changed. This runs every 10 s; an
     // unconditional setState() rebuilt the overlay while the user was simply
     // moving the mouse, which is exactly the kind of rebuild that trips
     // Flutter's mouse-tracker re-entrancy assertion on web/desktop.
-    if (slow != _isSlowConnection || offline != _isOffline || _isChecking) {
+    if (next != previous || _isChecking) {
       setState(() {
-        _isSlowConnection = slow;
-        _isOffline = offline;
+        _status = next;
         _isChecking = false;
       });
     }
 
-    if (offline || slow) {
-      // On the transition only: this probe runs every ten seconds, and a toast every ten
+    if (blocking || slow) {
+      // On the TRANSITION only: this runs every ten seconds, and a toast every ten
       // seconds is noise a shop learns to ignore.
-      if (becameOffline) {
-        _showOfflineToast();
-      } else if (becameSlow) {
-        _showSlowConnectionToast();
+      if (!ConnectionStatusRules.blocksServerActions(previous) &&
+          previous != ConnectionStatus.slow) {
+        _showWarningToast(next);
       }
       _slideController.forward();
-    } else {
-      _hideBannerAfterDelay();
+      return;
     }
+
+    // Recovered. "Back online" only when we were genuinely blocked before: never on the
+    // strength of an interface event, which is what used to fire on a dead connection.
+    if (announceRecovery && ConnectionStatusRules.blocksServerActions(previous)) {
+      _showOnlineToast();
+    }
+    _hideBannerAfterDelay();
   }
 
-  double _calculateQuality(int responseTime) {
-    if (responseTime < 200) return 1.0; // Excellent
-    if (responseTime < 500) return 0.8; // Good
-    if (responseTime < 1000) return 0.5; // Fair
-    if (responseTime < 2000) return 0.3; // Poor
-    return 0.1; // Very poor
-  }
+  // The old `_calculateQuality` scale is gone: ConnectionStatusRules.resolve() owns the
+  // threshold now (one definition, unit tested), so a change of opinion happens in one
+  // place instead of two.
 
   void _hideBannerAfterDelay() {
     _hideTimer?.cancel();
@@ -207,11 +243,21 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
   // 🎨 TOAST NOTIFICATIONS
   // ============================================================
 
-  void _showOfflineToast() {
+  /// One warning toast for every "cannot reach the server" state, worded BY the state.
+  ///
+  /// This is the payoff of the split: "you are offline" and "your data is on but there is
+  /// no internet" send the operator looking in two different places, so they must not
+  /// share a sentence.
+  void _showWarningToast(ConnectionStatus status) {
     final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
     final isCompanyUser = _isCompanyUser(user);
 
     if (!isCompanyUser && !widget.showForAllUsers) return;
+
+    final slow = status == ConnectionStatus.slow;
+    final key = ConnectionStatusRules.bannerKey(status) ?? 'offlineBanner';
+    final detail =
+        ConnectionStatusRules.detailKey(status, companyTill: isCompanyUser);
 
     if (mounted && context.mounted) {
       ScaffoldMessenger.of(context).clearSnackBars();
@@ -219,22 +265,26 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.wifi_off, color: Colors.white, size: 20),
+              Icon(
+                slow
+                    ? Icons.signal_wifi_4_bar
+                    : (status == ConnectionStatus.noInternet
+                        ? Icons.signal_wifi_connected_no_internet_4
+                        : Icons.wifi_off),
+                color: Colors.white,
+                size: 20,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  t('offlineBanner').replaceAll(
-                    '@detail',
-                    isCompanyUser
-                        ? t('offlineCompanyDetail')
-                        : t('offlineGeneralDetail'),
-                  ),
+                  t(key)
+                      .replaceAll('@detail', detail == null ? '' : t(detail)),
                 ),
               ),
             ],
           ),
-          backgroundColor: Colors.red,
-          duration: const Duration(seconds: 5),
+          backgroundColor: slow ? Colors.orange : Colors.red,
+          duration: Duration(seconds: slow ? 4 : 5),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
             borderRadius: AppRadius.mediumAll,
@@ -244,37 +294,6 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
     }
   }
 
-  void _showSlowConnectionToast() {
-    final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
-    final isCompanyUser = _isCompanyUser(user);
-
-    if (!isCompanyUser && !widget.showForAllUsers) return;
-
-    if (mounted && context.mounted) {
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.signal_wifi_4_bar, color: Colors.white, size: 20),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  t('slowConnection'),
-                ),
-              ),
-            ],
-          ),
-          backgroundColor: Colors.orange,
-          duration: const Duration(seconds: 4),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.mediumAll,
-          ),
-        ),
-      );
-    }
-  }
 
   void _showOnlineToast() {
     final user = Provider.of<AuthProvider>(context, listen: false).currentUser;
@@ -443,6 +462,9 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
 
   @override
   Widget build(BuildContext context) {
+    // A nested instance (see `_nested`) renders its child and nothing else.
+    if (_nested) return widget.child;
+
     final authProvider = Provider.of<AuthProvider>(context);
     final user = authProvider.currentUser;
     final shouldShow = _shouldShowBanner(user);
@@ -481,9 +503,14 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
                   ),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: _isOffline
-                          ? [Colors.red.shade700, Colors.red.shade900]
-                          : [Colors.orange.shade600, Colors.orange.shade800],
+                      // Three states, three colours: no interface = red, data ON but no
+                      // internet = deep orange, slow = amber. The wording differs too —
+                      // see ConnectionStatusRules.bannerKey.
+                      colors: _status == ConnectionStatus.noInternet
+                          ? [Colors.deepOrange.shade700, Colors.deepOrange.shade900]
+                          : _isOffline
+                              ? [Colors.red.shade700, Colors.red.shade900]
+                              : [Colors.orange.shade600, Colors.orange.shade800],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -507,7 +534,11 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            _isOffline ? Icons.wifi_off : Icons.signal_wifi_4_bar,
+                            _status == ConnectionStatus.noInternet
+                                ? Icons.signal_wifi_connected_no_internet_4
+                                : _isOffline
+                                    ? Icons.wifi_off
+                                    : Icons.signal_wifi_4_bar,
                             color: Colors.white,
                             size: isMobile ? 18 : 20,
                           ),
@@ -517,10 +548,14 @@ class _OfflineIndicatorState extends State<OfflineIndicator>
                         // ✅ Message
                         Expanded(
                           child: Text(
-                            _isOffline
-                                ? t('offlineBanner')
-                                    .replaceAll('@detail', t('offlineCompanyDetail'))
-                                : t('slowConnection'),
+                            t(ConnectionStatusRules.bannerKey(_status) ??
+                                    'offlineBanner')
+                                .replaceAll(
+                              '@detail',
+                              t(ConnectionStatusRules.detailKey(_status,
+                                          companyTill: _isCompanyUser(user)) ??
+                                      'offlineGeneralDetail'),
+                            ),
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: isMobile ? 12 : 14,

@@ -13,12 +13,17 @@ import 'package:provider/provider.dart';
 import '../models/customer_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/customer_provider.dart';
+import '../providers/drink_provider.dart';
+import '../services/voice_service.dart';
 import '../services/whatsapp_service.dart';
+import '../utils/ai_order_parser.dart';
 import '../utils/company_name_helper.dart';
 import '../utils/customer_ledger_helper.dart';
 import '../utils/helpers.dart';
 import '../utils/i18n.dart';
 import '../utils/price_extension.dart';
+import '../utils/voice_intent_text.dart';
+import '../utils/voice_intents.dart';
 import '../utils/whatsapp_helper.dart';
 import '../widgets/custom_drawer.dart';
 import '../widgets/searchable_picker_list.dart';
@@ -37,6 +42,11 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this);
 
+  /// 🎙 The same microphone the AI screen uses, pointed at the ardoise. One instance for
+  /// the screen, disposed with it (the service owns a recogniser and a TTS engine).
+  final VoiceService _voiceService = VoiceService();
+  bool _voiceListening = false;
+
   @override
   void initState() {
     super.initState();
@@ -49,6 +59,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen>
 
   @override
   void dispose() {
+    _voiceService.dispose();
     _tabs.dispose();
     super.dispose();
   }
@@ -80,9 +91,17 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen>
         backgroundColor: primary,
         foregroundColor: Colors.white,
         elevation: 4,
-        actions: const [
+        actions: [
+          // 🎙 Speak an entry instead of typing it. Left of the menu button so it is the
+          // first thing a thumb reaches, and never in the leading slot (that is the back
+          // arrow — see the note above).
+          IconButton(
+            tooltip: t('voiceListen'),
+            onPressed: _dictateEntry,
+            icon: Icon(_voiceListening ? Icons.mic : Icons.mic_none),
+          ),
           // Opens the drawer WITHOUT taking the leading slot, so the back arrow stays.
-          DrawerMenuButton(color: Colors.white),
+          const DrawerMenuButton(color: Colors.white),
         ],
         bottom: TabBar(
           controller: _tabs,
@@ -789,6 +808,254 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen>
           : 'waNoPhone'),
       isError: true,
     );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // 🎙 DICTATION — the ardoise, spoken
+  // ─────────────────────────────────────────────────────────────────────────────
+  // The microphone is the one the AI screen already uses (VoiceService); what is new is
+  // that a sentence can name a CUSTOMER and an AMOUNT. Two rules hold every line below:
+  //   * the parser only ever produces a DRAFT — nothing is written until the operator
+  //     confirms it, because a misheard credit is an accusation of debt;
+  //   * only the three ledger intents are accepted here (credit / repayment / balance).
+  //     A sale, a crate or a delivery belongs to another screen, and booking it as a
+  //     charge would move a completely different number.
+
+  /// One tap opens the mic; a second tap stops it (same behaviour as the AI screen).
+  Future<void> _dictateEntry() async {
+    if (_voiceListening) {
+      await _voiceService.stopListening();
+      if (mounted) setState(() => _voiceListening = false);
+      return;
+    }
+
+    final ready = await _voiceService.initialize();
+    if (!mounted) return;
+    if (!ready) {
+      Helpers.showToast(t('voiceNotAvailable'), isError: true);
+      return;
+    }
+
+    setState(() => _voiceListening = true);
+    Helpers.showToast(t('voiceListening'));
+
+    await _voiceService.startListening(
+      onResult: (text) async {
+        if (!mounted) return;
+        setState(() => _voiceListening = false);
+        await _draftFromSpeech(text);
+      },
+      onError: (_) {
+        if (!mounted) return;
+        setState(() => _voiceListening = false);
+        Helpers.showToast(t('voiceNotAvailable'), isError: true);
+      },
+    );
+  }
+
+  /// Turns one sentence into a draft, or says plainly that it was not a ledger entry.
+  Future<void> _draftFromSpeech(String text) async {
+    final provider = context.read<CustomerProvider>();
+    final drinks = context.read<DrinkProvider>().allDrinks;
+
+    final intent = VoiceIntentParser.parse(
+      text,
+      inventory: drinks,
+      customerNames: provider.customers.map((c) => c.name).toList(),
+    );
+
+    if (intent.isEmpty) {
+      Helpers.showToast(t('voiceNotUnderstood'), isError: true);
+      return;
+    }
+    if (!VoiceIntentText.isLedgerIntent(intent.type)) {
+      Helpers.showToast(t('voiceWrongScreen'), isError: true);
+      return;
+    }
+
+    await _confirmVoiceDraft(intent);
+  }
+
+  /// Shows the draft and writes it only if the operator confirms. The amount is always
+  /// visible and editable: the voice proposes, the person at the counter decides.
+  Future<void> _confirmVoiceDraft(VoiceIntent intent) async {
+    final provider = context.read<CustomerProvider>();
+    final drinks = context.read<DrinkProvider>().allDrinks;
+    final approved = provider.byDebt;
+
+    // Price the lines from the CATALOGUE. A drink we cannot price is never estimated —
+    // the draft refuses to total and names what it could not find.
+    final matched = AIOrderParser.matchLines(intent.lines, drinks);
+    final unmatched = AIOrderParser.unmatchedLines(intent.lines, drinks);
+    final priced = matched.fold<double>(
+        0, (sum, line) => sum + line.drink.price * line.quantity);
+
+    var picked = _customerNamed(approved, intent.customerName);
+    final amountController = TextEditingController(
+      text: intent.amount != null
+          ? '${intent.amount}'
+          : (priced > 0 ? priced.toStringAsFixed(0) : ''),
+    );
+    final isBalance = intent.type == VoiceIntentType.balance;
+    final linesText =
+        intent.lines.map((line) => '${line.quantity} × ${line.name}').join(', ');
+    final notes = intent.notes.map(VoiceIntentText.noteKey).toList();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(t('voiceDraftTitle')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t(VoiceIntentText.intentKey(intent.type)),
+                    style: Theme.of(ctx).textTheme.titleSmall),
+                Text(
+                  t('voiceHeard').replaceAll('@text', '"${intent.transcript}"'),
+                  style: const TextStyle(fontStyle: FontStyle.italic),
+                ),
+                const SizedBox(height: 8),
+                // Pre-selected when the name was recognised; otherwise the operator
+                // picks the account — an unknown name is never auto-created.
+                DropdownButton<Customer>(
+                  isExpanded: true,
+                  hint: Text(t('voicePickCustomer')),
+                  value: picked,
+                  items: approved
+                      .map((c) => DropdownMenuItem<Customer>(
+                            value: c,
+                            child: Text('${c.name} · ${c.customerNumber}'),
+                          ))
+                      .toList(),
+                  onChanged: (c) => setLocal(() => picked = c),
+                ),
+                if (linesText.isNotEmpty) Text(linesText),
+                if (unmatched.isNotEmpty)
+                  Text(
+                    t('voiceNotPriced').replaceAll(
+                        '@items', unmatched.map((l) => l.name).join(', ')),
+                    style: TextStyle(color: Colors.red[700], fontSize: 12),
+                  ),
+                if (!isBalance) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amountController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(labelText: t('amount')),
+                  ),
+                ],
+                for (final key in notes)
+                  Text('• ${t(key)}', style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('cancel')),
+            ),
+            ElevatedButton(
+              // Nothing to post without an account, or with a line we cannot price.
+              onPressed: picked == null || (!isBalance && unmatched.isNotEmpty)
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              child: Text(t('save')),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final amount = double.tryParse(amountController.text
+            .trim()
+            .replaceAll(' ', '')
+            .replaceAll(',', '')) ??
+        0;
+    amountController.dispose();
+    final chosen = picked;
+    if (confirmed != true || !mounted || chosen == null) return;
+
+    if (isBalance) {
+      // A question, not a movement: read it back, write nothing.
+      final spoken = t('voiceBalanceSpoken')
+          .replaceAll('@name', chosen.name)
+          .replaceAll('@amount', provider.totalsFor(chosen.id).balance.formatted);
+      Helpers.showToast(spoken);
+      await _voiceService.speak(spoken);
+      return;
+    }
+
+    if (amount <= 0) {
+      Helpers.showToast(t('custSaveFailed'), isError: true);
+      return;
+    }
+
+    await _postLedgerEntry(
+      customer: chosen,
+      kind: intent.type == VoiceIntentType.credit ? 'charge' : 'payment',
+      amount: amount,
+      reason: t('voiceSaidReason').replaceAll('@text', intent.transcript),
+    );
+  }
+
+  /// Posts a charge or a payment, including the manager's credit-limit override — the
+  /// same rule the typed dialog follows, so a dictated charge cannot slip past a limit.
+  Future<void> _postLedgerEntry({
+    required Customer customer,
+    required String kind,
+    required double amount,
+    required String reason,
+  }) async {
+    final provider = context.read<CustomerProvider>();
+    final isCharge = kind == 'charge';
+
+    var result = await provider.addEntry(
+      customerId: customer.id,
+      kind: kind,
+      amount: amount,
+      reason: reason,
+      method: isCharge ? null : 'cash',
+    );
+    if (!mounted) return;
+
+    if (!result.ok && result.limitExceeded) {
+      if (!CustomerLedgerHelper.canDecide(_role)) {
+        Helpers.showToast(t('custLimitExceeded'), isError: true);
+        return;
+      }
+      final allow = await _askOverride();
+      if (!mounted || allow != true) return;
+      result = await provider.addEntry(
+        customerId: customer.id,
+        kind: kind,
+        amount: amount,
+        reason: reason,
+        method: isCharge ? null : 'cash',
+        overrideLimit: true,
+      );
+      if (!mounted) return;
+    }
+
+    Helpers.showToast(
+      result.ok ? t('custSaved') : (result.message ?? t('custSaveFailed')),
+      isError: !result.ok,
+    );
+  }
+
+  /// The account the voice named, or null. The parser returns the ledger's own spelling
+  /// when it matched and a folded hint when it did not — folding both sides means one
+  /// rule finds either, and "émile" still finds "Émile".
+  Customer? _customerNamed(List<Customer> customers, String? name) {
+    final wanted = CustomerLedgerHelper.fold(name);
+    if (wanted.isEmpty) return null;
+    for (final customer in customers) {
+      if (CustomerLedgerHelper.fold(customer.name) == wanted) return customer;
+    }
+    return null;
   }
 
   /// Confirms a charge that goes past the credit limit — manager only.

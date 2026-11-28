@@ -1,6 +1,102 @@
 # Active context
 
-_Updated: 2026-11-14_
+_Updated: 2026-11-27_
+
+## Build 4 — and the release key had to be replaced (2026-11-27)
+- **The blocker appeared at signing, not at build time**: `android/key.properties` pointed at
+  `%TEMP%\dq-key-test\drinkquick-release.jks`, and that folder no longer existed.
+  `flutter build apk --release` failed on `:app:validateSigningRelease`.
+- **The private key is unrecoverable** — searched profile (depth 7), Temp, Documents, Desktop,
+  Downloads, OneDrive, `C:\keys`, `C:\Users\Public`, C:\ depth 4, Recycle Bin, all git refs and tags
+  (never added), every release asset (APK only), and Actions secrets (**the repo has no `.github/`**).
+- **Re-keyed deliberately** (`scripts/create_release_key.ps1`, alias `drinkquick`, now in
+  `C:\Users\mbund\drinkquick-keys\`). Build 4 is signed by cert `c911a03d…9c5f`; build 3 was
+  `4dfea099…604c42`. Consequence: **shops on build 3 must uninstall once**
+  (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), then in-place updates work again from build 4 on.
+- Build 4 = `versionCode 4` / `1.1.0`, 82.7 MB, APK SHA-256
+  `2422806A8732B1E5A098C235A88037D0F0060F8E9CDF78EED11572733B08718D`; it carries the voice intents,
+  the rebuilt AI loading and the offline-truth fixes.
+- **Root cause closed**: the generator now throws when `-KeyDir` is under `%TEMP%` (verified by
+  running it) and writes `PASSWORD-save-me.txt` beside the keystore; `RELEASE.md` records the
+  certificate digest per build.
+- **NOT PUBLISHED YET**: Wrangler is unauthenticated here (no token in `.env`, no `~/.wrangler`, no
+  GitHub token), so R2 still serves build 3. Owner action: `npx wrangler login` (or a fresh
+  `CLOUDFLARE_API_TOKEN`), then `wrangler r2 object put drink-quick-cal-apk/app-release.apk`, and set
+  `APP_LATEST_BUILD=4` + `APP_APK_SHA256=2422806A…` on Render.
+
+## "Data on, no internet" — say the true thing, where it matters (2026-11-27)
+- **The defect was the signal.** `connectivity_plus` reports the **interface**, not the internet: with
+  mobile data on and no credit/dead mast it says "mobile", and the old code flipped to *online* and even
+  toasted "Back online" on a dead connection. Now `ConnectionStatusRules.resolve(interfaceUp, answered,
+  latencyMs)` (`lib/utils/connection_status.dart`, pure) decides, and `unknown` is **never** treated as
+  online — only a probe that actually answered 200 does. `test/connection_status_test.dart`: **12 tests**.
+- `offline_indicator.dart` is refactored onto those rules: the interface event is a hint, the probe
+  decides. So a "connected" Wi-Fi with no uplink shows the banner, and it clears only after a real answer.
+- **One banner per tree**: a second instance detects the one above it and renders `widget.child`,
+  skipping its own probe — no double probe, no double banner.
+- **Still NOT mounted in `MaterialApp.builder`**, now for two independent reasons: (1) the 2026-11-10
+  note stands — the banner is a top overlay and would cover **every** AppBar; (2) above the Navigator
+  there is no `ScaffoldMessenger` ancestor, so its SnackBars would throw. Coverage stays per screen
+  (whole `CalculatorScreen` in `main.dart`; body of `containers_screen` / `purchasing_screen`).
+- **The screen that actually waits was fixed instead**: `ai_assistant_screen` spent the full timeout
+  spinning and then blamed a generic error. New `lib/services/connectivity_probe.dart`
+  (`canReachServer()` — one 4 s `GET /health`, any failure = not reachable) runs **after** all local
+  intents and **before** `GroqService.getResponse`, and returns `ai_noInternet` in one line. Ordering,
+  stock, prices and recommendations still work with no internet — the guard is deliberately past them.
+- New keys `noInternetBanner`, `noInternetCompanyDetail`, `ai_noInternet` in **both** maps.
+- Gates: `flutter test` **653 pass** (was 641, +12), `flutter analyze lib` no `error -`,
+  i18n **EN=1602 FR=1602**, no differences.
+
+
+## AI loading, rebuilt (2026-11-26)
+- `lib/widgets/ai_thinking_indicator.dart` was a black pill with an "AI" circle and three bouncing
+  dots. It now looks like a modern assistant: a gradient band sweeping **across the label**
+  (`ShaderMask` + `_SlideGradient`), a breathing four-point sparkle drawn by a `CustomPainter`
+  (glow via `MaskFilter.blur`, colour shared with the shimmer), and two skeleton lines that promise
+  the shape of the answer. Public API unchanged (plus `showSkeleton`), so the call site is one edit.
+- **Reduced motion is honoured** in both this and the new `AiListeningPulse`: the loop stops and the
+  band parks mid-sweep, so the till respects the phone's accessibility setting.
+- The AI screen's "listening" row used a bare `CircularProgressIndicator`; it is now a mic halo —
+  a spinner beside "Listening…" reads as *waiting*, not *hearing*.
+- `test/ai_thinking_indicator_test.dart` (**7 tests**): label shown, **no `CircularProgressIndicator`**,
+  skeleton toggle, no overflow at 260 px, reduced motion settles (proof nothing loops), controller
+  disposed on removal, and the mic pulse.
+- Gates: Flutter **641 tests**, `flutter analyze lib` no `error -` and no issue in the file (two
+  `use_super_parameters` infos avoided with `super.key`).
+
+## Voice intents — the spoken vocabulary of the ardoise (2026-11-26, parser landed)
+- **Found by reading, not guessing**: `speech_to_text ^7.2.0` and `VoiceService.startListening` already
+  existed but fed **one** screen (`ai_assistant_screen.dart:296`), and `AIOrderParser` understands only
+  drinks + quantities — no credit, crate, repayment, refund or restock. The app could hear
+  "two Guinness", never "Jean prend trois bières à crédit".
+- **New `lib/utils/voice_intents.dart`** (pure Dart, no Flutter): 9 intent types, 6 note codes, and
+  `VoiceIntentParser.parse(transcript, inventory:, customerNames:)` returning a **draft**. Reuses
+  `AIOrderParser.parseOrderLines`, `TextSearch.fold`, `OrderLimits.clampQuantity`. No new dependency.
+- **Deliberate refusals, each unit-tested**: an amount below 100 counts only when "francs/mille/k" is
+  said (so "il a payé deux bières" is NOT a 2 FCFA repayment); a crate with no direction is drafted as
+  leaving *and* flagged; an unknown customer is a folded hint + `unknownCustomer`, never auto-created;
+  "tu" is not read as 2 (it is also "you"); a delivery of crates is restock, not crates going out.
+- Two traps the tests caught: `AIOrderParser`'s number words are **English only** (French quantities are
+  converted to digits in `_orderText`), and a trailing unknown name polluted the drink line — so a name
+  is now read only from the words **before the first number**.
+- Gates: **28** new tests · `flutter test` **628** (was 600) · `flutter analyze lib` no `error -` line
+  and no mention of the new file.
+- **Wired into the ledger screen (same day)**: a mic in `customer_ledger_screen.dart`'s AppBar
+  drafts a **charge / payment / balance**; the draft dialog shows the intent, the heard sentence, the
+  customer (pre-selected from the ledger, otherwise picked — never auto-created), the priced lines and
+  every refusal. Save stays **disabled** while a line cannot be priced against the catalogue, and a
+  dictated charge passes through the **same credit-limit override** as the typed dialog. Balance is
+  read back with TTS (plan-gated) and writes nothing. A sale/crate/delivery said on this screen is
+  refused with `voiceWrongScreen` instead of being booked as a charge.
+- `utils/voice_intent_text.dart` maps every enum value to its i18n key, and
+  `test/voice_intent_text_test.dart` proves **every key resolves** in the map — closing the silent
+  `t()`-falls-back-to-the-key hole. 28 new keys in both maps (parity **1599/1599**).
+- Gates: Flutter **634 tests**, `flutter analyze lib` no `error -` and no issue in the touched files.
+- **Next**: the same draft on the till (sale) and the containers screen (crate out/back), then a
+  server-side fallback parse (`utils/aiVoiceIntent.js`, sibling of `aiVisionPrompt.js`) for phrases the
+  deterministic grammar refuses.
+
+
 
 ## Windows desktop (2026-11-18): code fixed, toolchain still missing
 - A Windows build **would not have started**: `main()` awaits `NotificationService().initialize()`

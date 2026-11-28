@@ -1080,6 +1080,11 @@ const Map<String, String> _en = {
   'offlineBanner': 'You are offline. @detail',
   'offlineCompanyDetail': 'Company data may not be up to date.',
   'offlineGeneralDetail': 'Some features may not work.',
+  // 📵 Data ON, internet absent — a different problem from "offline", so a different
+  // sentence: otherwise the shop goes looking for a switch that is already on.
+  'noInternetBanner': 'Mobile data is on, but there is no internet. @detail',
+  'noInternetCompanyDetail':
+      'Sales are saved on this phone and will sync when the connection returns.',
   'slowConnection': 'Slow internet connection. Data may load slowly.',
   'backOnline': 'Back online! @detail',
   'backOnlineCompanyDetail': 'Data will sync automatically.',
@@ -1183,6 +1188,9 @@ const Map<String, String> _en = {
   'ai_initializing': 'Initializing...',
   'ai_listening': 'Listening...',
   'ai_heard': 'Heard: "@text"',
+  // 📵 Data on, internet absent: said in one line instead of after a 30 s timeout.
+  'ai_noInternet':
+      'No internet right now. Your data may be on, but nothing is reachable — check the network or your data balance, then ask again.',
   'ai_speechNotAvailable': 'Speech recognition not available',
   'ai_orderClearedShort': 'Order cleared',
   'ai_addedToOrder': 'Added @count @name',
@@ -1744,6 +1752,38 @@ const Map<String, String> _en = {
   'pickSearchHint': 'Search by name or number',
   'pickNoMatch': 'Nothing matches',
   'custSearchHint': 'Search by name, number or phone',
+  // 🎙 Speaking the ledger: the draft screen, and what each intent/refusal is called.
+  'voiceListen': 'Dictate an entry',
+  'voiceListening': 'Listening… speak now',
+  'voiceNotAvailable': 'Voice is not available on this device',
+  'voiceNotUnderstood':
+      'I did not understand. Name the customer, then what he took or paid.',
+  'voiceWrongScreen':
+      'That is not a ledger entry — use the till, the crates or the stock screen.',
+  'voiceCustomer': 'Customer',
+  'voiceDraftTitle': 'Confirm what you said',
+  'voiceHeard': 'Heard: @text',
+  'voicePickCustomer': 'Which customer?',
+  'voiceNotPriced': 'Not priced: @items',
+  'voiceNoLines': 'No drink was recognised',
+  'voiceSaidReason': 'Voice: @text',
+  'voiceBalanceSpoken': '@name owes @amount',
+  'voiceIntentSale': 'Sale',
+  'voiceIntentCredit': 'Credit (on the tab)',
+  'voiceIntentRepay': 'Payment received',
+  'voiceIntentCrateOut': 'Crates out',
+  'voiceIntentCrateBack': 'Crates back',
+  'voiceIntentRefund': 'Return',
+  'voiceIntentRestock': 'Restock',
+  'voiceIntentBalance': 'Balance question',
+  'voiceIntentUnknown': 'Not understood',
+  'voiceNoteMissingCustomer': 'Say which customer.',
+  'voiceNoteUnknownCustomer': 'Not in your customer list — pick the account.',
+  'voiceNoteNoDrinks': 'No drink was recognised.',
+  'voiceNoteMissingAmount': 'No amount was heard.',
+  'voiceNoteCrateDirectionAssumed':
+      'Assuming the crates leave the shop — check.',
+  'voiceNoteQuantityNotUnderstood': 'The quantity was unclear.',
 
 };
 
@@ -2802,6 +2842,12 @@ const Map<String, String> _fr = {
   'offlineBanner': 'Vous êtes hors ligne. @detail',
   'offlineCompanyDetail': "Les données de l'entreprise peuvent ne pas être à jour.",
   'offlineGeneralDetail': 'Certaines fonctionnalités peuvent ne pas fonctionner.',
+  // 📵 Données activées, internet absent — un problème différent de « hors ligne »,
+  // donc une phrase différente : sinon la boutique cherche un réglage déjà allumé.
+  'noInternetBanner':
+      'Les données mobiles sont activées, mais il n’y a pas d’internet. @detail',
+  'noInternetCompanyDetail':
+      'Les ventes sont enregistrées sur ce téléphone et se synchroniseront au retour de la connexion.',
   'slowConnection': 'Connexion Internet lente. Les données peuvent charger lentement.',
   'backOnline': 'De retour en ligne ! @detail',
   'backOnlineCompanyDetail': 'Les données se synchroniseront automatiquement.',
@@ -2905,6 +2951,9 @@ const Map<String, String> _fr = {
   'ai_initializing': 'Initialisation...',
   'ai_listening': 'Écoute...',
   'ai_heard': 'Entendu : "@text"',
+  // 📵 Données activées, internet absent : dit en une ligne, pas après 30 s d'attente.
+  'ai_noInternet':
+      'Pas d’internet pour l’instant. Les données sont peut-être activées, mais rien n’est joignable — vérifiez le réseau ou votre forfait, puis redemandez.',
   'ai_speechNotAvailable': 'Reconnaissance vocale non disponible',
   'ai_orderClearedShort': 'Commande effacée',
   'ai_addedToOrder': 'Ajouté @count @name',
@@ -3460,6 +3509,39 @@ const Map<String, String> _fr = {
   'pickSearchHint': 'Rechercher par nom ou numéro',
   'pickNoMatch': 'Aucun résultat',
   'custSearchHint': 'Rechercher par nom, numéro ou téléphone',
+  // 🎙 Dicter l'ardoise : l'écran de confirmation, et le nom de chaque intention/refus.
+  'voiceListen': 'Dicter une écriture',
+  'voiceListening': 'J’écoute… parlez maintenant',
+  'voiceNotAvailable': 'La voix n’est pas disponible sur cet appareil',
+  'voiceNotUnderstood':
+      'Je n’ai pas compris. Nommez le client, puis ce qu’il a pris ou payé.',
+  'voiceWrongScreen':
+      'Ce n’est pas une écriture d’ardoise — utilisez la caisse, les casiers ou le stock.',
+  'voiceCustomer': 'Client',
+  'voiceDraftTitle': 'Confirmez ce que vous avez dit',
+  'voiceHeard': 'Entendu : @text',
+  'voicePickCustomer': 'Quel client ?',
+  'voiceNotPriced': 'Sans prix : @items',
+  'voiceNoLines': 'Aucune boisson reconnue',
+  'voiceSaidReason': 'Voix : @text',
+  'voiceBalanceSpoken': '@name doit @amount',
+  'voiceIntentSale': 'Vente',
+  'voiceIntentCredit': 'Crédit (sur l’ardoise)',
+  'voiceIntentRepay': 'Paiement reçu',
+  'voiceIntentCrateOut': 'Casiers sortis',
+  'voiceIntentCrateBack': 'Casiers rendus',
+  'voiceIntentRefund': 'Retour',
+  'voiceIntentRestock': 'Réapprovisionnement',
+  'voiceIntentBalance': 'Question de solde',
+  'voiceIntentUnknown': 'Non compris',
+  'voiceNoteMissingCustomer': 'Précisez le client.',
+  'voiceNoteUnknownCustomer':
+      'Absent de votre liste de clients — choisissez le compte.',
+  'voiceNoteNoDrinks': 'Aucune boisson reconnue.',
+  'voiceNoteMissingAmount': 'Aucun montant entendu.',
+  'voiceNoteCrateDirectionAssumed':
+      'Supposé : les casiers sortent — vérifiez.',
+  'voiceNoteQuantityNotUnderstood': 'La quantité n’était pas claire.',
 
 };
 

@@ -22,6 +22,8 @@ import 'package:drinks_calculator_fixed/screens/calculator_screen.dart';
 import 'package:drinks_calculator_fixed/services/order_bridge.dart';
 import 'package:drinks_calculator_fixed/services/lock_service.dart';
 import 'package:image_picker/image_picker.dart';
+import
+    'package:drinks_calculator_fixed/services/connectivity_probe.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:drinks_calculator_fixed/utils/ai_order_parser.dart';
 import 'package:drinks_calculator_fixed/widgets/ai_thinking_indicator.dart';
@@ -822,6 +824,13 @@ ORDER_JSON: [{"name":"<exact drink name as written above>","qty":<number>}]
 - Be helpful, suggest alternatives and ask follow-ups naturally.
 ''';
 
+    // 📵 Data ON, internet absent: answer in ONE line instead of hanging for thirty
+    // seconds and then blaming a timeout. Everything local above (orders, stock, prices,
+    // recommendations) has already run, so the shop can still order with no internet.
+    if (!await ConnectivityProbe.canReachServer()) {
+      return t('ai_noInternet');
+    }
+
     try {
       final response = await _groqService.getResponse(prompt);
 
@@ -1188,9 +1197,18 @@ ORDER_JSON: [{"name":"<exact drink name as written above>","qty":<number>}]
             if (_isLoading || _isReadingImage)
               Container(
                 width: double.infinity,
-                color: Colors.black26,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                alignment: Alignment.center,
+                // A quiet translucent strip with a hairline, not the old black box:
+                // the indicator now carries its own hierarchy (label + skeleton lines),
+                // so the surface only has to stay out of the way.
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.16),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                ),
                 child: AiThinkingIndicator(
                   label: _loadingLabel.isNotEmpty
                       ? _loadingLabel
@@ -1205,7 +1223,7 @@ ORDER_JSON: [{"name":"<exact drink name as written above>","qty":<number>}]
                 color: _isListening ? Colors.red : Colors.black87,
                 child: Row(
                   children: [
-                    if (_isListening) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    if (_isListening) const AiListeningPulse(color: Colors.white)
                     else const Icon(Icons.check_circle, color: Colors.green, size: 16),
                     const SizedBox(width: 8),
                     Expanded(child: Text(_voiceStatus, style: const TextStyle(color: Colors.white, fontSize: 12))),

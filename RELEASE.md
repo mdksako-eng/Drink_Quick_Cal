@@ -29,6 +29,26 @@ Every build shipped **before 10 November 2026** was signed with the **debug** ke
 
 ## One-time: create the release key
 
+Prefer the script: it generates a strong password, **refuses a path under `%TEMP%`**, and writes
+`android/key.properties` for you.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/create_release_key.ps1 `
+    -KeyDir "$env:USERPROFILE\drinkquick-keys"
+```
+
+It writes the keystore **outside the repo**, plus `PASSWORD-save-me.txt` beside it: move that
+password into a password manager, copy the `.jks` to an offline backup, then delete the text file.
+
+> **Never keep the keystore in `%TEMP%`.** Build 3 was signed from `%TEMP%\dq-key-test\`; the folder
+> was cleaned, the private key was gone, and no build could upgrade the installed app again. Every
+> avenue failed — profile, Temp, Recycle Bin, all git refs and tags, every release asset, Actions
+> secrets (this repo has no `.github/`, so none exist). Build 4 (2026-11-27) therefore **re-keyed**,
+> and every shop on build 3 must uninstall once. In-place updates work from build 4 onwards — but
+> only while this key survives.
+
+The manual equivalent, if the script is unavailable:
+
 ```powershell
 cd android
 keytool -genkey -v -keystore drinkquick-release.jks -keyalg RSA -keysize 2048 `
@@ -45,6 +65,18 @@ Both files are excluded by `android/.gitignore` **and** the root `.gitignore`. P
 git check-ignore -v android/key.properties     # must print a matching rule
 git ls-files "*.jks" "*.keystore"              # must print nothing
 ```
+
+### Which key signed which build
+
+`apksigner verify --print-certs <apk>` is the only proof, and the certificate digest is public —
+recorded here so a future build can be checked against it. The key itself never is.
+
+| Build | Signer certificate SHA-256 | Note |
+|---|---|---|
+| v1.1.0, build 2, build 3 | `4dfea099…b604c42` (CN=Drink Quick Cal) | keystore **lost** — cannot sign again |
+| build 4 onwards | `c911a03d…356a49c5f` (CN=Drink Quick Cal) | created 2026-11-27, valid to 2054-04-15 |
+
+A build whose digest is not `c911a03d…` came from a different key and will not install over build 4.
 
 ---
 

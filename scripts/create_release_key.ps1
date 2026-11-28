@@ -35,6 +35,22 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $propertiesPath = Join-Path (Join-Path $repoRoot 'android') 'key.properties'
 $keystorePath = Join-Path $KeyDir $FileName
 
+# A keystore under %TEMP% is deleted by any cleanup, and with it the only copy of the key Android
+# accepts for updates. That is not hypothetical: build 3 was signed from %TEMP%\dq-key-test\, the
+# folder vanished, and the app had to be re-keyed (2026-11-27) — every shop on build 3 then has to
+# uninstall once. Refuse the path instead of trusting a comment.
+$resolvedKeyDir = [System.IO.Path]::GetFullPath($KeyDir).TrimEnd('\')
+$tempRoots = @(
+    [System.IO.Path]::GetTempPath(),
+    $env:TEMP,
+    $env:TMP
+) | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetFullPath($_).TrimEnd('\') }
+foreach ($tempRoot in $tempRoots) {
+    if ($resolvedKeyDir.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "KeyDir '$KeyDir' is under TEMP ($tempRoot). A keystore there is wiped by any cleanup and the key cannot be recovered. Use a permanent folder, e.g. $(Join-Path $env:USERPROFILE 'drinkquick-keys')."
+    }
+}
+
 if ((Test-Path $propertiesPath) -and -not $Force) {
     throw "android/key.properties already exists. If you are replacing it on purpose, re-run with -Force (the old key stops being usable for updates)."
 }
@@ -85,6 +101,11 @@ $storeFile = $keystorePath -replace '\\', '/'
     "storeFile=$storeFile"
 ) | Set-Content -LiteralPath $propertiesPath -Encoding Ascii
 
+# Also written beside the keystore: console scrollback is not a backup, and this password cannot
+# be recovered later — the .jks is unusable without it.
+$passwordCopy = Join-Path $KeyDir 'PASSWORD-save-me.txt'
+Set-Content -LiteralPath $passwordCopy -Value $password -Encoding Ascii
+
 Write-Host ""
 Write-Host "Keystore   : $keystorePath"
 Write-Host "Wrote      : $propertiesPath"
@@ -92,7 +113,7 @@ Write-Host "Fingerprint:"
 & $keytool.Source -list -v -keystore $keystorePath -storepass $password -alias $Alias |
     Select-String -Pattern 'SHA256:', 'Valid from' | ForEach-Object { "  $($_.Line.Trim())" }
 Write-Host ""
-Write-Host "PASSWORD (shown once - save it in your password manager, with the .jks):"
+Write-Host "PASSWORD (also in $passwordCopy - move it to your password manager, then delete the file):"
 Write-Host "  $password"
 Write-Host ""
 Write-Host "Next: flutter build apk --release"
