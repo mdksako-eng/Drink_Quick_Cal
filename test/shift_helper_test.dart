@@ -3,6 +3,7 @@
 // utils/shiftMath.js. No widgets are pumped here.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drinks_calculator_fixed/models/shift_model.dart';
+import 'package:drinks_calculator_fixed/utils/i18n.dart';
 import 'package:drinks_calculator_fixed/utils/shift_helper.dart';
 
 void main() {
@@ -224,6 +225,102 @@ void main() {
       final summary = ShiftSummary.fromJson(const {'expectedCash': 1000});
       expect(summary.voidCount, 0);
       expect(summary.voidValue, 0);
+    });
+  });
+
+  group('a shift opened with no network', () {
+    test('a negative id means "not on the server yet"', () {
+      const local = Shift(id: -1, openingFloat: 5000, clientRef: 'ref-abc');
+      expect(local.isLocal, isTrue);
+      expect(const Shift(id: 7).isLocal, isFalse);
+    });
+
+    test('the client reference survives the cache round-trip', () {
+      // The device cache is what a cold start offline reads, and the reference is what
+      // the queued sales name — losing it would strand every sale in that shift.
+      final local = Shift(
+        id: -1,
+        status: 'open',
+        openingFloat: 5000,
+        openedAt: DateTime(2026, 11, 29, 8),
+        clientRef: 'ref-abc',
+      );
+      final restored = Shift.fromJson(local.toJson());
+      expect(restored.clientRef, 'ref-abc');
+      expect(restored.isLocal, isTrue);
+      expect(restored.openingFloat, 5000);
+      expect(restored.isOpen, isTrue);
+      expect(restored.openedAt, isNotNull);
+    });
+  });
+
+  group('opening a shift', () {
+    test('the float is suggested from the last cash-up', () {
+      // What is physically in the drawer this morning is what was counted last night.
+      expect(ShiftHelper.suggestedFloat(const []), 0);
+      final history = [
+        Shift(id: 3, status: 'open', openedAt: DateTime(2026, 11, 29, 8)),
+        Shift(id: 2, status: 'closed', cashCounted: 23000),
+        Shift(id: 1, status: 'closed', cashCounted: 18000),
+      ];
+      expect(ShiftHelper.suggestedFloat(history), 23000);
+    });
+
+    test('a closed shift with no count is skipped, not read as zero', () {
+      final history = [
+        Shift(id: 2, status: 'closed'),
+        Shift(id: 1, status: 'closed', cashCounted: 18000),
+      ];
+      expect(ShiftHelper.suggestedFloat(history), 18000);
+    });
+  });
+
+  group('where the money is (the five pots)', () {
+    test('the server lanes are parsed, and a refund can be "not reported"', () {
+      final summary = ShiftSummary.fromJson(const {
+        'expectedCash': 15000,
+        'cashSales': 10000,
+        'lanes': {
+          'cash': {'sales': 10000, 'repayments': 0, 'refunds': 0, 'net': 10000},
+          'mtn': {'sales': 20000, 'repayments': 0, 'refunds': null, 'net': 20000},
+          'credit': {'sales': 2000, 'repayments': 0, 'refunds': 0, 'net': 2000},
+        },
+      });
+      expect(summary.cashSales, 10000);
+      expect(summary.lanes['cash']!.net, 10000);
+      expect(summary.lanes['mtn']!.net, 20000);
+      expect(summary.lanes['mtn']!.refunds, isNull,
+          reason: 'null means "not reported", never "no refunds"');
+      expect(summary.lanes['credit']!.net, 2000);
+    });
+
+    test('only the pots that hold something are shown, cash first', () {
+      final lanes = {
+        'credit': const ShiftLane(sales: 2000, net: 2000),
+        'mtn': const ShiftLane(sales: 5000, net: 5000),
+        'cash': const ShiftLane(sales: 10000, net: 10000),
+        'orange': const ShiftLane(),
+        'card': const ShiftLane(),
+      };
+      expect(ShiftHelper.visibleLanes(lanes), ['cash', 'mtn', 'credit']);
+    });
+
+    test('a pot with sales and a full refund is still shown', () {
+      final lanes = {
+        'cash': const ShiftLane(sales: 1000, refunds: 1000, net: 0),
+      };
+      expect(ShiftHelper.visibleLanes(lanes), ['cash']);
+    });
+
+    test('every lane has a label that exists in i18n', () {
+      // t() falls back to the key, so a typo would print "shiftLaneMtn" on screen.
+      for (final lane in ShiftHelper.laneOrder) {
+        final key = ShiftHelper.laneLabelKey(lane);
+        expect(t(key), isNot(key), reason: 'missing translation for $key');
+      }
+      expect(ShiftHelper.laneLabelKey('paypal'), 'shiftLaneOther');
+      expect(t('shiftLanesTitle'), isNot('shiftLanesTitle'));
+      expect(t('shiftLanesHint'), isNot('shiftLanesHint'));
     });
   });
 }

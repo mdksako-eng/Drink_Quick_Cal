@@ -22,6 +22,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:drinks_calculator_fixed/services/supabase_service.dart';
 import 'package:drinks_calculator_fixed/services/session_data_cleaner.dart';
 import 'package:drinks_calculator_fixed/services/company_branding_service.dart';
+import 'package:drinks_calculator_fixed/services/offline_sale_queue.dart';
 import 'package:drinks_calculator_fixed/utils/payment_helper.dart';
 import 'package:drinks_calculator_fixed/providers/sync_provider.dart';
 import 'package:drinks_calculator_fixed/providers/plan_provider.dart';
@@ -39,6 +40,7 @@ import 'package:drinks_calculator_fixed/widgets/activity_detector.dart';
 import 'package:drinks_calculator_fixed/widgets/offline_indicator.dart';
 import 'package:drinks_calculator_fixed/widgets/legal_consent_gate.dart';
 import 'package:drinks_calculator_fixed/widgets/plan_gate.dart';
+import 'package:drinks_calculator_fixed/widgets/plan_session_binder.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import 'package:drinks_calculator_fixed/utils/app_keys.dart';
@@ -298,8 +300,14 @@ class MyAppState extends State<MyApp> {
               darkTheme: _buildDarkTheme(primaryColor,
                   compact: themeProvider.compactMode),
               themeMode: themeMode,
-              builder: (context, child) =>
-                  LockScreenOverlay(child: child ?? const SizedBox.shrink()),
+              builder: (context, child) => PlanSessionBinder(
+                // 🔐 The plan is bound to the SESSION here, above the Navigator: login
+                // and logout replace the route stack, so a binder living in a route
+                // (AuthWrapper, the old home) was disposed after the first sign-in and
+                // a paying shop kept the default Free plan until it opened the
+                // subscription screen. See widgets/plan_session_binder.dart.
+                child: LockScreenOverlay(child: child ?? const SizedBox.shrink()),
+              ),
               // 📢 Inside the Navigator on purpose: the notice needs the root navigator
               // to show its dialog, and the lock overlay above still covers it.
               home: const UpdateNoticeHost(child: AuthWrapper()),
@@ -536,27 +544,17 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
   bool _isAuthenticated = false;
   bool _isAuthInProgress = false;
 
-  /// The session the plan provider is currently bound to (see [_bindPlanToSession]), so
-  /// the binding happens once per session rather than on every notification.
-  String? _planSessionKey;
-  late final AuthProvider _auth;
-
   // ========== LIFECYCLE ==========
      @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     globalLockAuthenticated = _onAuthenticated;
-    _auth = Provider.of<AuthProvider>(context, listen: false);
-    // 🔐 A plan belongs to a SESSION, not to the device.
-    //
-    // The cold-start loader used to be the ONLY place that told the plan provider who had
-    // signed in, so an interactive login — the starter logs out and a Pro user signs in on
-    // the same till — left the previous answer (or its failed fetch) in place, and the new
-    // user had to open the subscription screen before their own plan appeared. Watching the
-    // session itself covers both paths with one rule, and it drops the plan when nobody is
-    // signed in.
-    _auth.addListener(_onAuthChanged);
+    // 🔐 The plan is bound to the session by `PlanSessionBinder`, mounted above the
+    // Navigator in `MaterialApp.builder` (see widgets/plan_session_binder.dart). It
+    // lives there because a binder inside this route was disposed as soon as login
+    // replaced the route stack — which is exactly the "Pro user signs in and keeps the
+    // Free plan" bug.
     // Defer heavy async init (autoLogin, etc.) until *after* the first frame
     // so the splash screen renders immediately and we don't call
     // notifyListeners() during AuthWrapper's own build (which would throw
@@ -566,7 +564,6 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    _auth.removeListener(_onAuthChanged);
     WidgetsBinding.instance.removeObserver(this);
     globalLockAuthenticated = null;
     // NOTE: Do NOT call LockService().dispose() here. LockService is an
@@ -574,44 +571,6 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
     // recreated (hot restart, provider rebuild) permanently poisons the
     // singleton (_isDisposed = true), which silently disables locking.
     super.dispose();
-  }
-
-  // ========== PLAN ↔ SESSION ==========
-
-  /// The signed-in session changed (login, logout, a switch of user).
-  void _onAuthChanged() {
-    if (!mounted) return;
-    // Deferred to after the frame, and that ordering is the point: the plan is dropped
-    // BEFORE the plan gate mounts and decides, so it can never judge this user on the
-    // previous user's answer.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _bindPlanToSession());
-  }
-
-  /// Binds the plan provider to the signed-in session, or clears it when there is none.
-  void _bindPlanToSession() {
-    if (!mounted) return;
-    final plan = Provider.of<PlanProvider>(context, listen: false);
-    final user = _auth.currentUser;
-    final signedIn =
-        user != null && user.id.isNotEmpty && user.id != 'temp_id';
-
-    if (!signedIn) {
-      // 🔒 Signed out: neither the plan nor the administrator bypass may survive to the
-      // next person on a shared till. This is the secure half of the fix — the answer is
-      // discarded, not merely hidden.
-      _planSessionKey = null;
-      plan.setSession(null);
-      return;
-    }
-
-    final key = '${user.companyId}:${user.id}';
-    if (_planSessionKey == key) return;
-    _planSessionKey = key;
-    // A different session: the previous answer is thrown away and refetched, so the gate
-    // judges this user on THIS user's plan.
-    plan.setSession(key);
-    plan.setIsAdmin(_auth.isAdmin);
-    unawaited(plan.refresh());
   }
 
   // Publish the current lock intent to the top-level overlay so it covers
@@ -883,6 +842,11 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
       // away. Never awaited: a slow/unreachable server must not delay startup.
       unawaited(CompanyBrandingService.load());
 
+      // 📴 Push the sales a previous session could not send (a network drop, a dead
+      // spot), now that the session and company are known. Never awaited: the till must
+      // not wait for the network to draw its first screen.
+      unawaited(OfflineSaleQueue.flush());
+
       // The money helpers are LOCAL reads of preferences (microseconds), so they run
       // here and an offline start still formats money correctly. `_loadUserSettings`
       // itself is issued with the catalogue below, IN PARALLEL; the two are re-read
@@ -890,10 +854,12 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
       // decide the formatting.
       await CurrencyHelper.refresh();
       await PaymentHelper.refresh();
-      // 🔐 The plan provider is bound to the session by `_bindPlanToSession` (the auth
-      // listener in `initState`), which covers BOTH this cold start and an interactive
-      // login. Doing it here as well was the bug: this method only ever runs on app
-      // launch, so after a logout/login on the same device nothing re-bound the plan.
+      // 🔐 The plan provider is bound to the session by `PlanSessionBinder`, mounted
+      // above the Navigator in `MaterialApp.builder` (widgets/plan_session_binder.dart).
+      // It covers BOTH this cold start and an interactive login, and it survives the
+      // route replacement those paths perform. Doing it here was the earlier bug: this
+      // method only ever runs on app launch, so after a logout/login on the same device
+      // nothing re-bound the plan.
 
       if (!authProvider.isOnline) {
         debugPrint('❌ No internet - cannot load company data');
@@ -942,6 +908,9 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
           drinkProvider.loadDrinksFromSupabase(),
           orderProvider.loadOrdersFromSupabase(),
           inventoryProvider.loadInventoryFromSupabase(),
+          // 🕒 The open shift, so the till's chip is true at first paint — and a sale
+          // is never attempted against a drawer the server does not know about.
+          context.read<ShiftProvider>().load(),
           _loadUserSettings(user.id),
         ]);
         debugPrint('✅ Catalogue loaded: '

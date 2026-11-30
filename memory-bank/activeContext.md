@@ -1,6 +1,164 @@
 # Active context
 
-_Updated: 2026-11-27_
+_Updated: 2026-11-29_
+
+## Shifts, Phase 4 — the till tells you where the drawer stands (2026-11-29) ✅ complete
+- **A chip on the calculator** (`lib/widgets/shift_chip.dart`): open → *"Open · 2h15 · 98 000"*
+  (the expected cash — the number that matters), tap → the shift screen. Not open → a warning
+  line and **one tap opens the shift with the float prefilled from the last counted cash**
+  (`ShiftHelper.suggestedFloat`, pure + tested: it skips an open shift and a shift with no count).
+  The chip is what makes the "no shift → no sale" rule usable instead of a wall at the end of a
+  sale.
+- **The shift is loaded at startup** inside the existing parallel fan-out (`main.dart`), so the
+  chip is true at first paint and a sale is never attempted against a drawer the server does not
+  know about. The chip also loads once on mount, for a cold start that restored a session late.
+- **Rejected sales are visible**: the shift screen shows a red card with the count and a list
+  (date · total · code) from `OfflineSaleQueue.rejectedOrders()` — a sale the server will never
+  accept is kept and shown instead of vanishing. 3 EN/FR keys.
+- **Completed the remainder (same day):**
+  - **The shift-mode switch** — `GET` / `PATCH /company/shift-mode`: manager / administrator /
+    owner only; an unknown word is REFUSED (400) rather than normalised into a mode; **409 while
+    a shift is open** (`modeSwitchProblem`); both sides of the change (`shop -> per_staff`) go to
+    `audit_log`. A manager-only tile on the shift screen shows the current mode and opens the
+    dialog; the refusal is translated (`shiftModeLocked` / `shiftModeForbidden`).
+  - **The handover note** — `ShiftProvider.otherOpenShift` names the colleague and the time when
+    somebody else's drawer is still open on this phone: *"Marie · Nov 29, 08:00 — another
+    person's shift is still open here. Close it (and count the cash) before opening yours."*
+  - **A rejected-sales screen** (`screens/rejected_sales_screen.dart`) — the list the shift card
+    summarises, with one tap to send it to the manager. What to DO with a refused sale (re-enter
+    it by hand, write it off) is a human decision the app deliberately does not invent.
+- Gates: backend **58 suites / 777 tests** · Flutter **678** · `flutter analyze lib`
+  **0 errors (496)** · i18n **EN=1628 FR=1628**. **The shift programme (Phases 1–4) is complete.**
+
+## Shifts, Phase 3 — the till keeps selling with no network (2026-11-29) ✅
+- **The gap that mattered:** `saveOrder` was called once and never retried, so a cash sale
+  taken offline lived only on the phone and could never appear in any shift report — while the
+  till told the operator it "will sync later". That promise is now kept.
+- **`client_ref` is the identity of a shift, never a database id:** 32 hex chars from
+  `Random.secure()` (no new dependency). `shifts.client_ref` (unique per company) is added at
+  boot; `POST /shifts` is idempotent on it (a retry answers with the same row, 200); `POST
+  /orders` accepts `shift_ref` and resolves it for THIS company — and only the caller's own shift
+  in per-staff mode — so an unguessable ref can never be used to attach a sale to another drawer.
+- **The outbox:** `utils/offline_queue.dart` (pure: dedupe by id, cap 200, oldest first) +
+  `services/offline_sale_queue.dart` (SharedPreferences). A sale keeps its OWN time
+  (`created_at` = the sale's `date`, so a sale synced at 18:00 lands in the morning shift) and
+  its `shift_ref`. `flush()` sends shifts first, then sales oldest-first, stops at the first
+  "no answer", and moves a permanent refusal to a `rejected` list with its code — nothing is
+  dropped silently, and one bad sale cannot block the queue.
+- **Drained** by `SyncProvider` (best-effort, before the reload) and once at startup
+  (`main.dart`). `_checkPendingSyncs()` now reports the REAL count instead of 0, so the offline
+  gate's "queue full" rule finally means something.
+- **Offline shift opening:** `ShiftProvider.open` always sends a client ref; with no answer it
+  opens a LOCAL shift (negative id) and queues it, so the shop keeps selling. `close` refuses
+  (a) a local shift — `shiftOfflineCashUp`, the Z-report is the server's — and (b) a close while
+  sales are still queued — `shiftPendingSales`, because freezing a report without them is final.
+  The open shift is cached on the device, so a cold start offline still knows the drawer.
+- Gates: backend **58 suites / 772 tests** · Flutter **676** · `flutter analyze lib`
+  **0 errors (492)** · i18n **EN=1613 FR=1613**.
+- **Next — Phase 4 (the till UX):** shift chip on the calculator, one-tap open with the float
+  prefilled from the last count, the handover guard on a shared phone, `companies.shift_mode`
+  switch in owner settings (guarded by "close the open shift first"), and surfacing
+  `rejectedOrders` to a manager.
+
+## Shifts, Phase 2 — the money in five pots (2026-11-29) ✅
+- **The drawer equation is now true:** `expectedCash = float + Σ(total − tab) of CASH sales
+  + cash debt repayments − payouts − cash refunds`. The two numbers that accused honest cashiers
+  are gone: a mobile-money sale used to be summed as `amount_paid` into the drawer (a 20 000 MTN
+  sale = 20 000 "short"), and change used to count as cash kept (a 10 000 note for an 8 500 sale
+  expected 10 000).
+- `utils/shiftMath.js` — `methodLane()` (app names `mtnMobileMoney`/`orangeMoney` + provider rails →
+  cash/mtn/orange/card/other; a missing method stays CASH, the conservative reading),
+  `orderTab()` (`tab_amount`, else total − paid, never negative), `orderKept()` (= total − tab),
+  `summariseRepayments()` (kind `payment` only; the method decides the pot), and `summariseShift`
+  now returns `lanes` (sales/repayments/refunds/net per pot, `credit` = the debt), `cashSales` and
+  `cashRepayments`.
+- **Debt repayments exist in the report at all** (they were invisible): the summary and the freeze
+  read `customer_credit_transactions` (kind `payment`, by `shift_id` with the window fallback), and
+  `POST /customers/transactions` now STAMPS `shift_id` — so two open per-staff shifts can never
+  count the same repayment twice. A repayment does not require a shift (only a sale does).
+- `lanes.mtn/orange/card.refunds` is **null, not 0**: CamerPay refunds are not split per rail yet,
+  and a zero would claim there were none. The total stays in `providerReturnValue`.
+- App: `ShiftLane` + `lanes`/`cashSales`/`cashRepayments` on `ShiftSummary`;
+  `ShiftHelper.laneOrder/laneLabelKey/visibleLanes`; the shift screen shows **"Where the money is"**
+  in the open-shift card, the frozen Z-report and the WhatsApp report — only pots that hold
+  something, the drawer first. 8 EN/FR keys.
+- Gates: backend **58 suites / 767 tests** · Flutter **666** · `flutter analyze lib`
+  **0 errors (493)** · i18n **EN=1611 FR=1611**.
+- **Next — Phase 3 (offline):** `client_ref` on shifts/orders, the open shift cached on the device,
+  and a real order queue carrying the sale's own timestamp + `shift_id` (`saveOrder` is still called
+  once, so an offline cash sale never reaches the server at all). Then Phase 4 (till chip, one-tap
+  open, handover guard, mode switch in owner settings).
+
+## Shifts, Phase 1 — the sale belongs to a shift (2026-11-29) ✅
+- **Decided with the owner: nobody is exempt** — owner, manager, cashier alike. An exempt sale is
+  exactly the sale the Z-report cannot account for. A shift is a **container**, not a time filter.
+- **`orders.shift_id`** stamped by `POST /orders` from the session's open shift; **no shift → 409
+  `SHIFT_REQUIRED`**, for every role, and nothing is written. The column is deliberately absent from
+  `WRITABLE.orders`, so a client can never choose the drawer. Boot `ALTER` (`server.js`) +
+  `sql/shifts_phase1.sql`.
+- **`companies.shift_mode` is granularity, never on/off:** `shop` = one shift for the company,
+  survives a logout (the one-seller shop) · `per_staff` = one per person (the team).
+  `GET /shifts/current` follows it; `POST /shifts` refuses a second one accordingly
+  (`utils/shiftScope.js`, pure + `tests/shift_scope.test.js`).
+- **Opened-for:** a manager / administrator / owner may open a shift for an **active user of the
+  same company** (membership read server-side, never trusted from the client). `staff_user_id`
+  stays the employee's drawer; new `opened_by` / `opened_by_name` record the paperwork
+  (`closed_by*` already existed).
+- **The Z-report reads `shift_id`** in both `GET /shifts/:id/summary` and the freeze in
+  `PATCH /shifts/:id`; the old time window survives only for `shift_id IS NULL` rows. The close
+  route now also excludes `is_active = false` like the live report, so preview and frozen numbers
+  cannot disagree.
+- **App side, so the refusal is honest:** `saveOrder` returns `OrderSaveResult` (a code, not a bare
+  bool); a shift refusal deletes the local copy (no phantom sale, no stock moved) and throws
+  `ShiftRequiredFailure`, translated by `PaymentErrorHelper` → `shiftRequiredToSell` (EN+FR). The
+  till checks for an open shift **before any money moves** — an electronic payment collects first,
+  so a refusal at the end would leave the shop holding money it cannot book. Online only until
+  Phase 3/4 (offline must keep selling).
+- Gates: backend **58 suites / 757 tests** · Flutter **662 tests** · `flutter analyze lib`
+  **0 errors (493 issues)** · i18n **EN=1603 FR=1603**.
+- **Next — Phase 2 (the money lanes):** `shiftMath.summariseShift` must report cash / MTN / Orange /
+  card / credit separately; expected cash = `float + Σ(total − tab) for CASH sales + cash debt
+  repayments − payouts − cash refunds`. Today `Σ amount_paid` puts a mobile-money sale in the
+  drawer and counts change as cash kept — two numbers that accuse an honest cashier.
+- **Then:** Phase 3 (offline shift + a real order queue — `saveOrder` is still called once, so an
+  offline sale never reaches the server at all) · Phase 4 (till chip, one-tap open with the float
+  prefilled, handover guard, mode switch in owner settings).
+
+## The plan stopped following the session after the first sign-in (2026-11-29) ✅
+- **Reported:** Pro signs in (fine) → logs out → Free signs in (fine) → logs out → **Pro signs
+  in again and has no Pro features until the subscription screen is opened.**
+- **Root cause: the binder lived inside a route.** `_bindPlanToSession` was the only caller of
+  `PlanProvider.setSession` / `refresh` and it sat in `_AuthWrapperState` — the app's `home`
+  route. Login (`auth_provider.dart:1560`) and every logout path
+  (`profile_screen.dart:424`, `custom_drawer.dart:380`, `calculator_screen.dart:1973`) push with
+  `pushAndRemoveUntil(..., (route) => false)`, which **removes the home route**, so the listener
+  was disposed after the first sign-in. Nothing re-bound the plan afterwards.
+- **Why it looked like "the free user is fine":** `PlanProvider`'s default IS free, so a Free
+  user cannot reveal the missing fetch; a paying shop loses its features every time. The only
+  other `refresh()` call sites are `plan_gate.dart:73` and `subscription_screen.dart:45` — which
+  is why opening the subscription screen "fixed" it.
+- **Fix:** new `lib/widgets/plan_session_binder.dart`, mounted in `MaterialApp.builder`
+  (`main.dart:302`) **above the Navigator**, so no route replacement can remove it. It listens to
+  `AuthProvider`, derives the session with the new pure `planSessionKey({companyId, userId})`
+  (`utils/plan_gate_logic.dart`), then `setSession` / `setIsAdmin` / `refresh` post-frame; one
+  fetch per session (`PlanProvider.sessionKey` tells "already bound" from "somebody logged out").
+  The AuthWrapper listener, `_planSessionKey` and `_bindPlanToSession` are deleted — one owner.
+- **Second defect closed with it:** `setSession(null)` used to early-return without clearing
+  `_sessionKey`, so a logout before the fetch answered left a stale binding and the same user's
+  next sign-in looked "already bound" (no fetch → stuck Free). It now always forgets.
+- `test/plan_session_binding_test.dart` (**8 tests**): key composition/`temp_id`/whitespace,
+  the stale-binding case, and a widget test proving the binder can clear a seeded Pro plan from
+  `MaterialApp.builder` (i.e. providers are reachable there).
+- Gates: `flutter test` **661 pass** (was 653) · `flutter analyze lib` no `error -` and no issue
+  in the touched files.
+- ⚠️ **Same family, NOT fixed (needs its own task):** because login/logout replace the root
+  route, `AuthWrapper` — and with it the app-lock lifecycle observer, `LegalConsentGate` and
+  `PlanGate` — is outside the tree after the first logout→login cycle. The structural fix is to
+  stop replacing the root stack and let `AuthWrapper.build` switch screens.
+- **Open (next task):** shifts. The Z-report is a company-wide TIME WINDOW
+  (`data.routes.js:2139-2145`), not `orders.shift_id` (that column does not exist anywhere), so
+  two open shifts double-count, another cashier's sale lands in your shift, selling with no open
+  shift belongs to no shift, and electronic money inflates `expectedCash` in `shiftMath.js:95`.
 
 ## Build 4 — and the release key had to be replaced (2026-11-27)
 - **The blocker appeared at signing, not at build time**: `android/key.properties` pointed at

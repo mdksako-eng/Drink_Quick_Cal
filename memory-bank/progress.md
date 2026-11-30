@@ -381,9 +381,78 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
   (`AiListeningPulse`). 7 widget tests, one of which asserts there is **no** `CircularProgressIndicator`.
 - Flutter **641 tests**, analyze no new errors.
 
+## Plan follows the session — for real this time (2026-11-29)
+- The 2026-11-11 fix put the plan↔session binder in `AuthWrapper` (the `home` route). Every
+  login/logout pushes with `pushAndRemoveUntil(..., (route) => false)`, which removes that route,
+  so the binder was disposed after the first sign-in: Pro → logout → Free → logout → **Pro came
+  back on the default Free plan** until the subscription screen refreshed it. A Free user never
+  showed the bug because the default state *is* free.
+- `lib/widgets/plan_session_binder.dart` now lives in `MaterialApp.builder`, above the Navigator;
+  pure `planSessionKey()` in `plan_gate_logic.dart`; `PlanProvider.sessionKey` exposes the binding;
+  `setSession(null)` no longer leaves a stale key. AuthWrapper's binder deleted.
+- `test/plan_session_binding_test.dart` (8 tests). Flutter **661 tests**; analyze no `error -`.
+- **Not fixed (separate task):** `AuthWrapper` (app lock, legal gate, plan gate) is also removed
+  by that route replacement.
+
+## Shifts Phase 1 — the sale belongs to a shift (2026-11-29)
+- `orders.shift_id` is stamped by `POST /orders` from the session's open shift, and **no shift →
+  409 SHIFT_REQUIRED for every role** (the owner decided no exemption). The Z-report reads the
+  shift's own sales; the old time window survives only for rows that predate the column.
+- `companies.shift_mode` (`shop` | `per_staff`) is a granularity switch, never on/off. A manager
+  may open a shift for an active employee of the same company (`opened_by*`), and the drawer stays
+  the employee's (`staff_user_id`).
+- App: `OrderSaveResult` + `ShiftRequiredFailure` → `shiftRequiredToSell` (EN/FR); a refused sale is
+  removed locally, and the till checks the shift **before** any money moves.
+- Backend **58 suites / 757 tests** · Flutter **662** · analyze **0 errors** · i18n **1603/1603**.
+- Next: Phase 2 (cash/MTN/Orange/card/credit lanes), Phase 3 (offline shift + order queue),
+  Phase 4 (till chip, one-tap open, mode switch).
+
+## Shifts Phase 2 — the money in five pots (2026-11-29)
+- `expectedCash` = float + **cash** sales (total − tab) + **cash** debt repayments − payouts −
+  cash refunds. A mobile-money sale no longer enters the drawer and change no longer counts as cash
+  kept — the two numbers that reported honest cashiers as short.
+- `shiftMath` gains `methodLane` / `orderTab` / `orderKept` / `summariseRepayments` and returns
+  `lanes` (cash / mtn / orange / card / other / credit), `cashSales`, `cashRepayments`. Debt
+  repayments are in the report for the first time, and `POST /customers/transactions` stamps
+  `shift_id` so two open shifts cannot count the same repayment twice.
+- App: lane model + "Where the money is" on the shift screen, the frozen Z-report and WhatsApp.
+- Backend **58 suites / 767 tests** · Flutter **666** · analyze **0 errors** · i18n **1611/1611**.
+- Next: Phase 3 (offline shift + order queue), Phase 4 (till chip, one-tap open, mode switch).
+
+## Shifts Phase 3 — the till keeps selling with no network (2026-11-29)
+- `shifts.client_ref` (unique per company) names a shift with an unguessable 32-hex ref;
+  `POST /shifts` is idempotent on it and `POST /orders` resolves `shift_ref` for this company
+  (and this user in per-staff mode) — a queued sale lands in the drawer it was taken in.
+- The outbox (`utils/offline_queue.dart` + `services/offline_sale_queue.dart`) keeps a sale with
+  its OWN timestamp and shift ref, drains oldest-first from `SyncProvider` and at startup, stops
+  on "no answer", and moves permanent refusals to a `rejected` list instead of dropping them.
+- Offline shift opening (local negative id + queued shift); `close` refuses a local shift and a
+  close while sales are still queued, so a frozen report is never missing a sale.
+- Backend **772 tests** · Flutter **676** · analyze **0 errors** · i18n **1613/1613**.
+- Next: Phase 4 — till chip, one-tap open, handover guard, shift-mode switch, rejected-sales view.
+
+## Shifts Phase 4 — the till tells you where the drawer stands (2026-11-29)
+- A chip on the calculator: open → duration + expected cash (tap → shift screen); not open → one
+  tap opens the shift with the float **prefilled from the last counted cash**
+  (`ShiftHelper.suggestedFloat`). The shift is loaded at startup so the chip is true at first paint.
+- The shift screen shows the **rejected sales** the outbox keeps (date · total · code) instead of
+  losing them silently.
+- Backend **772 tests** · Flutter **678** · analyze **0 errors** · i18n **1616/1616**.
+- Remaining: the `shift_mode` switch (owner settings, close-first + audit), handover wording,
+  manager view of rejected sales.
+
+## Shifts Phase 4 completed — the mode switch, the handover note, the refused sales (2026-11-29)
+- `GET`/`PATCH /company/shift-mode`: manager/owner only, unknown values refused (400), **409
+  while a shift is open**, both sides recorded in `audit_log`. Manager-only tile on the shift
+  screen with the translated refusal.
+- `ShiftProvider.otherOpenShift` names the colleague and the time when another drawer is still
+  open on this phone, so a second one is not opened into the same box without a count.
+- `screens/rejected_sales_screen.dart`: the refused sales, with one tap to send them to the
+  manager (what to DO with them stays a human decision).
+- Backend **58 suites / 777 tests** · Flutter **678** · analyze **0 errors** · i18n **1628/1628**.
+- **Shifts (Phases 1–4) are complete.** Next feature work starts a new task.
+
 ## Not started
-
-
 
 - **Phase 4 — Real-time IoT sensor integration (automated replenishment)** ⬜ needs
   ESP32/load-cell firmware, a device-authenticated `POST /api/sensors/reading`, and

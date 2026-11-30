@@ -6,8 +6,75 @@
 // A staff member opens a shift with the float in the drawer, closes it with the
 // cash they counted, and the backend freezes the report onto the row.
 
+import '../models/shift_model.dart';
+
 class ShiftHelper {
   ShiftHelper._();
+
+  /// i18n key for a shift mode (`shop` | `per_staff`).
+  static String modeLabelKey(String mode) =>
+      mode.trim().toLowerCase() == 'per_staff'
+          ? 'shiftModePerStaff'
+          : 'shiftModeShop';
+
+  /// The float to suggest when a shift is opened: what the LAST cash-up counted, since
+  /// that is what is physically in the drawer this morning. 0 when there is nothing to
+  /// go on — never a made-up number.
+  static double suggestedFloat(List<Shift> history) {
+    for (final shift in history) {
+      if (shift.isOpen) continue;
+      final counted = shift.cashCounted;
+      if (counted != null && counted >= 0) return money(counted);
+    }
+    return 0;
+  }
+
+  /// The pots a shift's money can be in, in the order a cash-up reads them: the
+  /// drawer first, then the money already at the phone/bank, then the debt.
+  static const List<String> laneOrder = [
+    'cash',
+    'mtn',
+    'orange',
+    'card',
+    'other',
+    'credit',
+  ];
+
+  /// i18n key for a lane name. An unknown lane still gets words, never a raw code —
+  /// `t()` falls back to the key, which would read like a bug on screen.
+  static String laneLabelKey(String lane) {
+    switch (lane) {
+      case 'cash':
+        return 'shiftLaneCash';
+      case 'mtn':
+        return 'shiftLaneMtn';
+      case 'orange':
+        return 'shiftLaneOrange';
+      case 'card':
+        return 'shiftLaneCard';
+      case 'credit':
+        return 'shiftLaneCredit';
+      default:
+        return 'shiftLaneOther';
+    }
+  }
+
+  /// The lanes that actually hold something, in [laneOrder]. A pot nothing went
+  /// through is not a line on the report — an absent pot is not a zero to explain.
+  static List<String> visibleLanes(Map<String, ShiftLane> lanes) {
+    final visible = <String>[];
+    for (final lane in laneOrder) {
+      final pot = lanes[lane];
+      if (pot != null && !pot.isEmpty) visible.add(lane);
+    }
+    // A lane a newer backend adds is still shown, after the ones we know.
+    for (final lane in lanes.keys) {
+      if (!laneOrder.contains(lane) && !(lanes[lane]?.isEmpty ?? true)) {
+        visible.add(lane);
+      }
+    }
+    return visible;
+  }
 
   /// Two decimals, so float noise never shows up as a variance.
   static double money(double value) => (value * 100).roundToDouble() / 100;

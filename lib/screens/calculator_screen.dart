@@ -37,6 +37,8 @@ import 'package:drinks_calculator_fixed/services/notification_service.dart';
 import 'package:drinks_calculator_fixed/services/order_bridge.dart';
 import 'package:drinks_calculator_fixed/widgets/floating_ai_button.dart';
 import 'package:drinks_calculator_fixed/services/supabase_service.dart';
+import 'package:drinks_calculator_fixed/providers/shift_provider.dart';
+import 'package:drinks_calculator_fixed/widgets/shift_chip.dart';
 import 'package:drinks_calculator_fixed/services/lock_service.dart';
 import 'package:drinks_calculator_fixed/services/payment_service.dart';
 import 'package:drinks_calculator_fixed/providers/sync_provider.dart';
@@ -904,6 +906,24 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       Helpers.showToast(t('offlineCashOnly'));
     }
 
+    // 🕒 A sale belongs to a shift, and the server refuses one without (409
+    // SHIFT_REQUIRED). Checked HERE, before any money moves: an electronic payment
+    // collects first and records the sale afterwards, so a refusal at the end would
+    // leave the shop with money it cannot account for.
+    //
+    // Only when online — offline the server cannot answer, and refusing a cash sale
+    // would stop the shop. Phase 4 replaces this with a one-tap "open a shift" sheet.
+    if (syncState.isOnline && authForGate.user?.companyId != null) {
+      final shiftProvider = Provider.of<ShiftProvider>(context, listen: false);
+      if (!shiftProvider.isOpen) {
+        final currentShift = await SupabaseService.getCurrentShift();
+        if (currentShift == null) {
+          Helpers.showToast(t('shiftRequiredToSell'), isError: true);
+          return;
+        }
+      }
+    }
+
     String? customerName;
     if (_customerNameForOrder != null && _customerNameForOrder!.isNotEmpty) {
       customerName = _customerNameForOrder;
@@ -1153,6 +1173,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       // The sale records HOW it was paid, so a later refund follows the same path:
       // CamerPay back to CamerPay, cash back out of the drawer.
       paymentMethod: _selectedPaymentMethod.name,
+      // 🕒 The shift this sale belongs to, by the reference the till holds — so it lands
+      // in the right drawer even when it is pushed later from the outbox.
+      shiftRef: Provider.of<ShiftProvider>(context, listen: false).currentRef,
     );
     _setCompletionProgress(0.70);
 
@@ -1480,6 +1503,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       // A cash sale, by definition of this path — and it is recorded so a refund
       // comes back out of the drawer rather than being sent to CamerPay.
       paymentMethod: _selectedPaymentMethod.name,
+      // 🕒 The shift this sale belongs to (a cash sale may be taken offline, and the
+      // outbox pushes it later with this reference).
+      shiftRef: Provider.of<ShiftProvider>(context, listen: false).currentRef,
     );
     _setCompletionProgress(0.75);
 
@@ -2149,7 +2175,11 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                 else
                                   _buildDesktopHeader(
                                       user, theme, primaryColor),
-                                SizedBox(height: 30),
+                                const SizedBox(height: 12),
+                                // 🕒 The drawer this till is selling into — and one
+                                // tap to open it when the next sale would be refused.
+                                const ShiftChip(),
+                                const SizedBox(height: 18),
                                 if (isMobile)
                                   _buildMobileContent(sortedDrinks,
                                       drinkSummary, theme, primaryColor)

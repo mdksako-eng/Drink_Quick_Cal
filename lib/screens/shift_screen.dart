@@ -10,7 +10,10 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/shift_model.dart';
+import '../providers/auth_provider.dart';
 import '../providers/shift_provider.dart';
+import '../services/offline_sale_queue.dart';
+import '../services/supabase_service.dart';
 import '../services/whatsapp_service.dart';
 import '../utils/company_name_helper.dart';
 import '../utils/helpers.dart';
@@ -22,6 +25,7 @@ import '../widgets/custom_drawer.dart';
 import '../widgets/drawer_menu_button.dart';
 import '../utils/drawer_navigation.dart';
 import '../theme/app_theme.dart';
+import 'rejected_sales_screen.dart';
 
 class ShiftScreen extends StatefulWidget {
   const ShiftScreen({super.key});
@@ -31,13 +35,21 @@ class ShiftScreen extends StatefulWidget {
 }
 
 class _ShiftScreenState extends State<ShiftScreen> {
+  /// Sales the server refused while the till was offline (services/offline_sale_queue).
+  /// They are KEPT, so they are shown: a sale that disappears is worse than a sale that
+  /// needs a decision.
+  List<Map<String, dynamic>> _rejected = const [];
+
   @override
   void initState() {
     super.initState();
     // Defer the load: the provider notifies its listeners synchronously, which
     // must not happen during this screen's first build.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<ShiftProvider>().load();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      context.read<ShiftProvider>().load();
+      final rejected = await OfflineSaleQueue.rejectedOrders();
+      if (mounted && rejected.isNotEmpty) setState(() => _rejected = rejected);
     });
   }
 
@@ -73,6 +85,7 @@ class _ShiftScreenState extends State<ShiftScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (provider.offline) _offlineNote(),
+            if (_rejected.isNotEmpty) _rejectedNote(),
             if (provider.isOpen)
               _openCard(provider, primary)
             else
@@ -90,6 +103,10 @@ class _ShiftScreenState extends State<ShiftScreen> {
               )
             else
               ...past.take(30).map(_historyTile),
+            const SizedBox(height: 20),
+            // 🕒 Owner/manager only: how many drawers the shop keeps. Refused while a
+            // shift is open, and recorded in the audit log (backend).
+            if (_canManageShifts()) _shiftModeTile(),
             const SizedBox(height: 20),
           ],
         ),
@@ -117,6 +134,128 @@ class _ShiftScreenState extends State<ShiftScreen> {
         ]),
       );
 
+  /// Sales the server would never accept (a validation error, a shift it could not
+  /// resolve). They are kept in the outbox's `rejected` list, so the shop can see them
+  /// instead of a sale quietly disappearing.
+  Widget _rejectedNote() => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.red.withValues(alpha: AppAlpha.subtle),
+          borderRadius: AppRadius.mediumAll,
+        ),
+        child: Row(children: [
+          const Icon(Icons.error_outline, size: 16, color: Colors.red),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${t('shiftRejectedSales')} (${_rejected.length})',
+              style: const TextStyle(fontSize: 12, color: Colors.red),
+            ),
+          ),
+          TextButton(
+            onPressed: _showRejected,
+            child: Text(t('shiftRejectedView')),
+          ),
+        ]),
+      );
+
+  void _showRejected() {
+    // A list of the sales the server refused, with one tap to send it to the manager:
+    // reconciling them is a human decision this screen must not fake.
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const RejectedSalesScreen()),
+    );
+  }
+
+  /// Only a manager / administrator / the owner changes how the shop holds its drawer:
+  /// it is a money-control decision, not a preference.
+  bool _canManageShifts() {
+    final auth = context.read<AuthProvider>();
+    final user = auth.currentUser;
+    final role = (user?.role ?? '').toLowerCase().trim();
+    return auth.isAdmin ||
+        (user?.isOwner ?? false) ||
+        role == 'manager' ||
+        role == 'administrator' ||
+        role == 'admin';
+  }
+
+  Widget _shiftModeTile() => Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          dense: true,
+          leading: const Icon(Icons.tune, size: 20),
+          title: Text(t('shiftModeTitle')),
+          subtitle: FutureBuilder<String?>(
+            future: SupabaseService.getShiftMode(),
+            builder: (ctx, snapshot) {
+              final mode = snapshot.data;
+              return Text(
+                mode == null
+                    ? t('shiftModeUnknown')
+                    : t(ShiftHelper.modeLabelKey(mode)),
+                style: const TextStyle(fontSize: 12),
+              );
+            },
+          ),
+          trailing: const Icon(Icons.chevron_right, size: 18),
+          onTap: _chooseShiftMode,
+        ),
+      );
+
+  Future<void> _chooseShiftMode() async {
+    final current = await SupabaseService.getShiftMode();
+    if (!mounted) return;
+
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(t('shiftModeTitle')),
+        children: [
+          for (final mode in const ['shop', 'per_staff'])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, mode),
+              child: Row(children: [
+                Icon(
+                  current == mode
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(t(ShiftHelper.modeLabelKey(mode)))),
+              ]),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: Text(
+              t('shiftModeHint'),
+              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || chosen == current || !mounted) return;
+
+    final error = await SupabaseService.setShiftMode(chosen);
+    if (!mounted) return;
+    if (error == null) {
+      Helpers.showToast(t('shiftModeChanged'));
+      await context.read<ShiftProvider>().load();
+      return;
+    }
+    final key = error == 'locked'
+        ? 'shiftModeLocked'
+        : error == 'forbidden'
+            ? 'shiftModeForbidden'
+            : 'shiftModeFailed';
+    Helpers.showToast(t(key), isError: true);
+  }
+
   /// Nothing open yet: the staff member starts the till.
   Widget _closedState(ShiftProvider provider, Color primary) {
     return Card(
@@ -139,6 +278,31 @@ class _ShiftScreenState extends State<ShiftScreen> {
               t('shiftNoShiftHint'),
               style: TextStyle(fontSize: 13, color: Colors.grey[600]),
             ),
+            // 🕒 Somebody else's drawer is still open on this phone: opening a second
+            // one into the same box without a count is how a shortage becomes
+            // impossible to explain.
+            if (provider.otherOpenShift != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: AppAlpha.subtle),
+                  borderRadius: AppRadius.mediumAll,
+                ),
+                child: Row(children: [
+                  const Icon(Icons.info_outline, size: 16, color: Colors.orange),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${provider.otherOpenShift!.staffName.isEmpty ? t('shiftTitle') : provider.otherOpenShift!.staffName}'
+                      ' · ${_time(provider.otherOpenShift!.openedAt)} — '
+                      '${t('shiftOtherOpenHint')}',
+                      style: const TextStyle(fontSize: 12, color: Colors.orange),
+                    ),
+                  ),
+                ]),
+              ),
+            ],
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
@@ -265,6 +429,8 @@ class _ShiftScreenState extends State<ShiftScreen> {
                 t('shiftCreditHint'),
                 style: TextStyle(fontSize: 11, color: Colors.grey[600]),
               ),
+              const SizedBox(height: 10),
+              _lanesBlock(summary),
             ] else
               Text(
                 t('shiftNoNumbers'),
@@ -380,7 +546,12 @@ class _ShiftScreenState extends State<ShiftScreen> {
     );
     if (!mounted) return;
     if (frozen == null) {
-      Helpers.showToast(t('shiftCloseFailed'), isError: true);
+      // The provider knows WHY it refused (a shift opened offline, or sales still on
+      // the phone) — showing "could not close" alone would leave the cashier guessing.
+      Helpers.showToast(
+        t(provider.closeBlockerKey ?? 'shiftCloseFailed'),
+        isError: true,
+      );
       return;
     }
     Helpers.showToast(t('shiftClosed'));
@@ -415,6 +586,11 @@ class _ShiftScreenState extends State<ShiftScreen> {
                 '${s.returnCount} · ${s.returnUnits} · ${s.returnValue.formatted}',
               ),
               _row(t('netSales'), s.netSales.formatted),
+            ],
+            // Where the money is: the drawer, then the phone/bank, then the debt.
+            if (ShiftHelper.visibleLanes(s.lanes).isNotEmpty) ...[
+              const Divider(),
+              ..._laneRows(s),
             ],
             const Divider(),
             _row(t('shiftExpectedCash'), s.expectedCash.formatted),
@@ -483,6 +659,12 @@ class _ShiftScreenState extends State<ShiftScreen> {
             '${summary.returnCount} · ${summary.returnUnits} · '
                 '${summary.returnValue.formatted}',
           ),
+        // The pots, so the owner sees the drawer is only part of the money.
+        for (final lane in ShiftHelper.visibleLanes(summary.lanes))
+          WhatsAppHelper.row(
+            t(ShiftHelper.laneLabelKey(lane)),
+            summary.lanes[lane]!.net.formatted,
+          ),
       ]),
       totalLabel: t('shiftExpectedCash'),
       totalValue: summary.expectedCash.formatted,
@@ -518,6 +700,42 @@ class _ShiftScreenState extends State<ShiftScreen> {
   Color _varianceColor(double? variance) {
     if (ShiftHelper.balanced(variance)) return Colors.green;
     return ShiftHelper.isShort(variance) ? Colors.red : Colors.orange;
+  }
+
+  /// The pots of money, one row each: the drawer plus the money already at the
+  /// phone/bank, plus what went on credit. Only the cash row is ever counted — the
+  /// others carry no variance and are never added to the expected cash.
+  List<Widget> _laneRows(ShiftSummary summary) => [
+        for (final lane in ShiftHelper.visibleLanes(summary.lanes))
+          _row(
+            t(ShiftHelper.laneLabelKey(lane)),
+            summary.lanes[lane]!.net.formatted,
+          ),
+      ];
+
+  Widget _lanesBlock(ShiftSummary summary) {
+    final rows = _laneRows(summary);
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t('shiftLanesTitle'),
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey[700],
+          ),
+        ),
+        const SizedBox(height: 4),
+        ...rows,
+        const SizedBox(height: 4),
+        Text(
+          t('shiftLanesHint'),
+          style: TextStyle(fontSize: 10, color: Colors.grey[600]),
+        ),
+      ],
+    );
   }
 
   Widget _chip(String label, Color color) => Container(

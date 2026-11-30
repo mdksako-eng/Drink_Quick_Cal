@@ -29,6 +29,23 @@ String planSignature(SubscriptionInfo info) => '${info.plan}:${info.status}';
 /// shares the choice.
 String planGateAckKey(int? companyId) => 'plan_gate_ack_$companyId';
 
+/// Identifies the SESSION a plan belongs to: the company AND the user.
+///
+/// A plan is not a property of the device. On a shared till one company signs out
+/// and another signs in, so the answer must be re-fetched for the new session and
+/// dropped when nobody is signed in. This is the key that says which session an
+/// answer belongs to.
+///
+/// Returns null when there is no real user yet — an empty id, or the placeholder
+/// id the login flow uses while it is still resolving the account. Null means
+/// "signed out", which is what makes the caller clear the plan instead of
+/// fetching one on behalf of somebody who has gone.
+String? planSessionKey({int? companyId, String? userId}) {
+  final id = (userId ?? '').trim();
+  if (id.isEmpty || id == 'temp_id') return null;
+  return '${companyId ?? 'null'}:$id';
+}
+
 /// Decides whether the subscription screen must be shown before the app.
 ///
 /// Rules, in order:

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:drinks_calculator_fixed/services/supabase_service.dart';
+import 'package:drinks_calculator_fixed/services/offline_sale_queue.dart';
 
 enum SyncStatus {
   idle,
@@ -124,9 +125,9 @@ class SyncProvider with ChangeNotifier {
   }
 
   Future<void> _checkPendingSyncs() async {
-    // Count pending sync items from your providers
-    // You can implement this based on your sync queue
-    _pendingSyncCount = 0;
+    // The REAL outbox: sales that are still only on this phone. It is what the till
+    // shows, and what stops a cash-up that would freeze a report without them.
+    _pendingSyncCount = await OfflineSaleQueue.pendingOrderCount();
     notifyListeners();
   }
 
@@ -142,6 +143,13 @@ class SyncProvider with ChangeNotifier {
     _cancelStatusResetTimer();
 
     try {
+      // First push what is still on the phone — a reload cannot bring back a sale the
+      // server never received. Best-effort: a failed flush must not fail the sync.
+      try {
+        await OfflineSaleQueue.flush();
+      } catch (flushErr) {
+        debugPrint('⚠️ outbox flush failed: $flushErr');
+      }
       // 📋 Orders — real reload from the server.
       await _syncDrinks();
       

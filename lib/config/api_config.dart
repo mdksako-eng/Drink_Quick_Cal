@@ -173,6 +173,8 @@ class ApiConfig {
   static String dataShift(dynamic id) => '$apiBase/data/shifts/$id';
   static String dataShiftSummary(dynamic id) =>
       '$apiBase/data/shifts/$id/summary';
+  // 🕒 Granularity, not enforcement: one shift for the shop, or one per person.
+  static const String dataCompanyShiftMode = '$apiBase/data/company/shift-mode';
   static const String dataPaymentTransactions =
       '$apiBase/data/payment-transactions';
   static String dataCompany(dynamic id) => '$apiBase/data/company/$id';

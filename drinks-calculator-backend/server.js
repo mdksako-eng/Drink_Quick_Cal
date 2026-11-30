@@ -96,7 +96,7 @@ console.log('🔌 Connecting to PostgreSQL (Supabase)...');
 // rule — is exactly when this matters. The 2026-11-13 security fix shipped without a
 // bump, so "is the fix live?" had to be answered by probing for a 429 rather than by
 // reading /health.
-const RELEASE = '2026-11-15-security-pass';
+const RELEASE = '2026-11-29-shifts-complete';
 const SERVER_STARTED_AT = new Date();
 // Used by the startup banner below. CamerPay is the only payment rail now — the
 // Notch Pay one was removed (see memory-bank/activeContext.md).
@@ -679,6 +679,53 @@ const bootstrapReady = (async () => {
         console.log('✅ shifts table ensured');
       } catch (shiftTableErr) {
         console.log('⚠️ shifts table warning:', shiftTableErr.message);
+      }
+
+      // 🕒 SHIFT SCOPE — every sale must point at a shift (2026-11).
+      //
+      // The Z-report used to be "all the company's orders between two timestamps", so
+      // two open shifts counted the same sale twice and another cashier's sale landed
+      // in your report. `orders.shift_id` is written by POST /orders from the session's
+      // open shift and is the only thing the report reads afterwards (the time window
+      // survives solely as a fallback for rows that predate this column).
+      //
+      // `companies.shift_mode` is the granularity switch, never an on/off for the rule:
+      //   'shop'      one open shift for the whole company (the one-seller shop)
+      //   'per_staff' one open shift per person (the team)
+      // See utils/shiftScope.js.
+      try {
+        await pool.query(`ALTER TABLE shifts ADD COLUMN IF NOT EXISTS opened_by INTEGER`);
+        await pool.query(`ALTER TABLE shifts ADD COLUMN IF NOT EXISTS opened_by_name VARCHAR(120)`);
+        // 🕒 OFFLINE IDENTITY. A till that cannot reach the server opens its shift
+        // locally and names it with an unguessable UUID, so the sale it takes offline
+        // can be attached to the right drawer when the queue drains. Never a database
+        // id — a client that could name one could name somebody else's.
+        await pool.query(`ALTER TABLE shifts ADD COLUMN IF NOT EXISTS client_ref TEXT`);
+        await pool.query(
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_client_ref
+             ON shifts(company_id, client_ref) WHERE client_ref IS NOT NULL`
+        );
+        await pool.query(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS shift_mode TEXT DEFAULT 'shop'`);
+        console.log('✅ shift scope columns ensured');
+      } catch (shiftScopeErr) {
+        console.log('⚠️ shift scope columns warning:', shiftScopeErr.message);
+      }
+      try {
+        await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS shift_id INTEGER`);
+        await pool.query(
+          `CREATE INDEX IF NOT EXISTS idx_orders_shift ON orders(company_id, shift_id)`
+        );
+      } catch (orderShiftErr) {
+        console.log('⚠️ orders.shift_id warning:', orderShiftErr.message);
+      }
+      try {
+        // A debt repayment carries a shift too, so the cash lane of the Z-report can
+        // include the money a customer handed over to clear their tab.
+        await pool.query(
+          `ALTER TABLE customer_credit_transactions ADD COLUMN IF NOT EXISTS shift_id INTEGER`
+        );
+      } catch (creditShiftErr) {
+        console.log('⚠️ customer_credit_transactions.shift_id warning:', creditShiftErr.message);
       }
 
       // 🎁 One-time: grandfather all existing companies into Pro (except id 1).

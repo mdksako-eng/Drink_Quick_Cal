@@ -102,6 +102,14 @@ class PlanProvider extends ChangeNotifier {
   /// survives a session change now, not even "we already asked".
   String? _sessionKey;
 
+  /// The session this answer belongs to (see `planSessionKey` in
+  /// utils/plan_gate_logic.dart), or null when nobody is signed in.
+  ///
+  /// Exposed so the binder can tell "already bound to this session" from "bound to
+  /// somebody who has just logged out" — the difference between skipping a fetch and
+  /// never fetching at all.
+  String? get sessionKey => _sessionKey;
+
   /// Called whenever the signed-in session changes — login, logout, a different user —
   /// BEFORE the plan is fetched. Any plan already held belongs to the previous session.
   ///
@@ -114,9 +122,14 @@ class PlanProvider extends ChangeNotifier {
     // The same signed-in user: nothing changed, and clearing here would throw away the
     // plan that has just been fetched for them.
     if (sessionKey != null && _sessionKey == sessionKey) return;
-    // Signing out with nothing held is a no-op; signing out while holding an answer
-    // must clear it.
-    if (sessionKey == null && !_holdsAPlan) return;
+    // Signing out with nothing held has nothing to discard — but the BINDING is gone,
+    // and it must be recorded as gone. Leaving the old key behind would make the next
+    // sign-in of the same user look like "already bound", so no fetch would happen and
+    // the plan would stay on the default Free.
+    if (sessionKey == null && !_holdsAPlan) {
+      _sessionKey = null;
+      return;
+    }
 
     _sessionKey = sessionKey;
     _info = const SubscriptionInfo();

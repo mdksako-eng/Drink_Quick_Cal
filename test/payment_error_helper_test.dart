@@ -53,6 +53,7 @@ void main() {
         'campay_request_rejected',
         'campay_not_configured',
         'campay_error',
+        'shift_required',
         'something_new',
       ];
       for (final code in codes) {
@@ -60,6 +61,18 @@ void main() {
         expect(t(key), isNot(key), reason: 'missing translation for $key');
         expect(t(key).trim(), isNotEmpty);
       }
+    });
+
+    test('a sale refused for having no shift says so — and is not a payment failure',
+        () {
+      // The code is ours, no provider involved: the sentence must send the cashier to
+      // the shift screen, not to a payment problem they cannot fix.
+      expect(PaymentErrorHelper.messageKey(PaymentErrorHelper.shiftRequiredCode),
+          'shiftRequiredToSell');
+      final shown = PaymentErrorHelper.message(const ShiftRequiredFailure());
+      expect(shown, t('shiftRequiredToSell'));
+      expect(shown, isNot(t('payErrGeneric')));
+      expect(PaymentErrorHelper.detail(const ShiftRequiredFailure()), isNull);
     });
   });
 

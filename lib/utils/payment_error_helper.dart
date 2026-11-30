@@ -43,15 +43,37 @@ class PaymentFailure implements Exception {
   String toString() => 'PaymentFailure($code)';
 }
 
+/// A sale the server refused because no shift is open.
+///
+/// The backend answers `409 { code: 'SHIFT_REQUIRED' }` and writes nothing, so the till
+/// must drop its local copy of the sale and say WHY: opening a shift is one tap, and the
+/// generic "could not save the order" would leave the cashier guessing.
+class ShiftRequiredFailure implements Exception {
+  const ShiftRequiredFailure();
+
+  @override
+  String toString() => 'ShiftRequiredFailure';
+}
+
 class PaymentErrorHelper {
   PaymentErrorHelper._();
+
+  /// A sale the server refused because no shift is open.
+  ///
+  /// It travels the payment path (the till catches ONE kind of error), but it is not a
+  /// payment failure: "open a shift first" is something the operator can act on, while
+  /// the generic payment sentence would send them to the wrong place.
+  static const String shiftRequiredCode = 'shift_required';
 
   /// Used when the backend sent no code at all (older server, network failure).
   static const String unknownCode = 'campay_error';
 
   /// The code behind any error, whatever shape it arrived in.
-  static String codeOf(Object? error) =>
-      error is PaymentFailure ? error.code : unknownCode;
+  static String codeOf(Object? error) {
+    if (error is PaymentFailure) return error.code;
+    if (error is ShiftRequiredFailure) return shiftRequiredCode;
+    return unknownCode;
+  }
 
   /// A refusal the app already decoded into a map.
   ///
@@ -82,6 +104,8 @@ class PaymentErrorHelper {
         return 'payErrRequestRejected';
       case 'campay_not_configured':
         return 'payErrNotConfigured';
+      case shiftRequiredCode:
+        return 'shiftRequiredToSell';
       default:
         return 'payErrGeneric';
     }

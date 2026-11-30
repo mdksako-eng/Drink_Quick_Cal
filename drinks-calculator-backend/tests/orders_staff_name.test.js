@@ -117,54 +117,70 @@ describe('POST /orders — staff_name persistence', () => {
     staff_name: 'Alice',
   };
 
-  test('stores the staff member who took the order', async () => {
+  // 🕒 A sale now needs an open shift (the rule itself is tested in
+  // tests/order_shift.test.js), so the two shift reads are answered here and every
+  // other query goes to the test.
+  const shiftAwareDb = (onWrite) => {
     const calls = [];
-    const db = {
+    return {
+      calls,
       query: async (sql, params) => {
         calls.push({ sql, params });
-        return { rows: [{ id: '100', staff_name: 'Alice' }] };
+        if (sql.includes('SELECT shift_mode')) {
+          return { rows: [{ shift_mode: 'shop', owner_id: 9 }] };
+        }
+        if (sql.includes('FROM shifts')) {
+          return { rows: [{ id: 55, staff_user_id: 9 }] };
+        }
+        return onWrite(sql, params, calls);
       },
     };
+  };
+
+  test('stores the staff member who took the order', async () => {
+    const db = shiftAwareDb(async () => ({
+      rows: [{ id: '100', staff_name: 'Alice' }],
+    }));
 
     const res = fakeRes();
     await handler(managerReq(db, orderBody), res);
 
     expect(res.statusCode).toBe(201);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].sql).toContain('staff_name');
-    expect(calls[0].params).toContain('Alice');
-    expect(calls[0].params).toContain(7);
+    const insert = db.calls.find((c) => c.sql.includes('INSERT INTO orders'));
+    expect(insert.sql).toContain('staff_name');
+    expect(insert.params).toContain('Alice');
+    expect(insert.params).toContain(7);
+    // …and the drawer the sale belongs to.
+    expect(insert.sql).toContain('shift_id');
+    expect(insert.params).toContain(55);
   });
 
   test('saves the order without staff_name if the column is missing', async () => {
-    const calls = [];
-    const db = {
-      query: async (sql, params) => {
-        calls.push({ sql, params });
-        if (calls.length === 1) {
-          throw new Error('column "staff_name" of relation "orders" does not exist');
-        }
-        return { rows: [{ id: '100' }] };
-      },
-    };
+    let inserted = 0;
+    const db = shiftAwareDb(async () => {
+      inserted += 1;
+      if (inserted === 1) {
+        throw new Error('column "staff_name" of relation "orders" does not exist');
+      }
+      return { rows: [{ id: '100' }] };
+    });
 
     const res = fakeRes();
     await handler(managerReq(db, orderBody), res);
 
     expect(res.statusCode).toBe(201);
-    expect(calls).toHaveLength(2);
-    expect(calls[1].sql).not.toContain('staff_name');
-    expect(calls[1].params).not.toContain('Alice');
+    const inserts = db.calls.filter((c) => c.sql.includes('INSERT INTO orders'));
+    expect(inserts).toHaveLength(2);
+    expect(inserts[1].sql).not.toContain('staff_name');
+    expect(inserts[1].params).not.toContain('Alice');
     // The sale itself is never lost.
-    expect(calls[1].params).toContain('REC-100');
+    expect(inserts[1].params).toContain('REC-100');
   });
 
   test('other insert errors are still reported as a failure', async () => {
-    const db = {
-      query: async () => {
-        throw new Error('duplicate key value violates unique constraint');
-      },
-    };
+    const db = shiftAwareDb(async () => {
+      throw new Error('duplicate key value violates unique constraint');
+    });
 
     const res = fakeRes();
     await handler(managerReq(db, orderBody), res);

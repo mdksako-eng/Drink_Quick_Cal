@@ -53,6 +53,10 @@ class Shift {
   final DateTime? openedAt;
   final DateTime? closedAt;
 
+  /// The till's own name for this shift (backend `client_ref`). A sale taken offline
+  /// points at this reference, never at a database id.
+  final String clientRef;
+
   const Shift({
     required this.id,
     this.staffUserId = 0,
@@ -71,9 +75,15 @@ class Shift {
     this.notes = '',
     this.openedAt,
     this.closedAt,
+    this.clientRef = '',
   });
 
   bool get isOpen => status == 'open';
+
+  /// Opened on this device while the server could not be reached: the drawer is real,
+  /// the row is not there yet. A local shift cannot be cashed up — the Z-report is the
+  /// server's — so `close` refuses until the queue has pushed it.
+  bool get isLocal => id <= 0;
 
   factory Shift.fromJson(Map<String, dynamic> json) => Shift(
         id: _asInt(json['id']),
@@ -93,6 +103,7 @@ class Shift {
         notes: (json['notes'] ?? '').toString(),
         openedAt: DateTime.tryParse('${json['opened_at'] ?? ''}'),
         closedAt: DateTime.tryParse('${json['closed_at'] ?? ''}'),
+        clientRef: (json['client_ref'] ?? json['clientRef'] ?? '').toString(),
       );
 
   Map<String, dynamic> toJson() => {
@@ -113,7 +124,56 @@ class Shift {
         'notes': notes,
         'opened_at': openedAt?.toIso8601String(),
         'closed_at': closedAt?.toIso8601String(),
+        if (clientRef.isNotEmpty) 'client_ref': clientRef,
       };
+}
+
+/// One pot of money at the end of a shift.
+///
+/// `cash` is the only pot with a drawer, so it is the only one that is counted and
+/// compared. `mtn` / `orange` / `card` are money already on the shop's phone or in the
+/// CamerPay settlement; `credit` is a debt, not money at the counter at all.
+class ShiftLane {
+  final double sales;
+  final double repayments;
+
+  /// Cash refunds paid out of this pot. Null when the backend does not split that
+  /// pot's refunds (CamerPay is not split by rail yet) — null means "not reported",
+  /// never "none".
+  final double? refunds;
+
+  /// What this pot should hold: sales + repayments − refunds where known.
+  final double net;
+
+  const ShiftLane({
+    this.sales = 0,
+    this.repayments = 0,
+    this.refunds,
+    this.net = 0,
+  });
+
+  /// Nothing went through this pot: it is not a line on the report.
+  bool get isEmpty =>
+      sales == 0 && repayments == 0 && net == 0 && (refunds ?? 0) == 0;
+
+  factory ShiftLane.fromJson(Map<String, dynamic> json) => ShiftLane(
+        sales: _asDouble(json['sales']) ?? 0,
+        repayments: _asDouble(json['repayments']) ?? 0,
+        refunds: _asDouble(json['refunds']),
+        net: _asDouble(json['net']) ?? 0,
+      );
+}
+
+Map<String, ShiftLane> _asLaneMap(Object? value) {
+  final out = <String, ShiftLane>{};
+  if (value is Map) {
+    value.forEach((key, lane) {
+      if (lane is Map) {
+        out['$key'] = ShiftLane.fromJson(Map<String, dynamic>.from(lane));
+      }
+    });
+  }
+  return out;
 }
 
 /// The live numbers of a shift (`GET /shifts/:id/summary`) — or the frozen ones
@@ -146,6 +206,16 @@ class ShiftSummary {
   final double returnValue;
   final double netSales;
 
+  /// Where the money actually is, pot by pot. Only `cash` is a drawer.
+  final Map<String, ShiftLane> lanes;
+
+  /// CASH sales only (after change and after any tab) — what a drawer can be asked
+  /// to hold. A mobile-money sale is never part of it.
+  final double cashSales;
+
+  /// CASH repayments of customers' tabs: money in the drawer that is not a sale.
+  final double cashRepayments;
+
   const ShiftSummary({
     this.openingFloat = 0,
     this.payouts = 0,
@@ -163,6 +233,9 @@ class ShiftSummary {
     this.returnUnits = 0,
     this.returnValue = 0,
     this.netSales = 0,
+    this.lanes = const {},
+    this.cashSales = 0,
+    this.cashRepayments = 0,
   });
 
   /// True when the drawer matches the expected cash (to the cent).
@@ -191,5 +264,8 @@ class ShiftSummary {
         returnUnits: _asInt(json['returnUnits']),
         returnValue: _asDouble(json['returnValue']) ?? 0,
         netSales: _asDouble(json['netSales']) ?? 0,
+        lanes: _asLaneMap(json['lanes']),
+        cashSales: _asDouble(json['cashSales']) ?? 0,
+        cashRepayments: _asDouble(json['cashRepayments']) ?? 0,
       );
 }

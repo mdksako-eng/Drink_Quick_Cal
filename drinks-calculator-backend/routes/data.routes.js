@@ -49,10 +49,13 @@ const { requirePlan } = require('../middleware/planAuth');
 const {
   summariseShift,
   canCloseShift,
-  openShiftProblem,
   validateOpeningFloat,
   validateClose,
 } = require('../utils/shiftMath');
+// 🕒 Which drawer a sale belongs to. `shop` = one shift for the company (a one-seller
+// shop), `per_staff` = one per person (a team). Neither mode accepts a sale without a
+// shift — that is the invariant the Z-report is built on.
+const shiftScope = require('../utils/shiftScope');
 const orderVoid = require('../utils/orderVoid');
 const orderReturn = require('../utils/orderReturn');
 const refundRecord = require('../utils/refundRecord');
@@ -90,6 +93,9 @@ const WRITABLE = {
   drinks: ['id', 'name', 'price', 'category', 'image_url', 'company_id', 'created_by',
     'is_active', 'minimum_level', 'purchase_price', 'unit', 'barcode', 'units_per_pack',
     'unit_kind', 'production_date', 'expiry_date', 'created_at', 'updated_at'],
+  // NOTE: shift_id is deliberately NOT here. POST /orders stamps it from the
+  // session's open shift, so a client can never attach a sale to somebody else's
+  // drawer (or to no drawer at all).
   orders: ['id', 'company_id', 'items', 'total_amount', 'amount_paid', 'balance',
     'tab_amount', 'customer_id',
     // 💸 How the sale was paid — read by the refund lane (cash out of the drawer
@@ -151,6 +157,76 @@ function pickWritable(table, body) {
     if (body[key] !== undefined) out[key] = body[key];
   }
   return out;
+}
+
+// ---------- shifts: which drawer does this belong to? ----------
+// The company's mode plus its owner id, in one read. A database that has not run the
+// boot ALTER (or an old row with no setting) falls back to `per_staff` — today's
+// behaviour, which is stricter than the `shop` default for new companies.
+async function companyShiftSettings(db, companyId) {
+  try {
+    const result = await db.query(
+      'SELECT shift_mode, owner_id FROM companies WHERE id = $1',
+      [companyId]
+    );
+    const row = result.rows[0] || {};
+    return {
+      mode: shiftScope.normaliseMode(row.shift_mode),
+      ownerId: row.owner_id == null ? null : Number(row.owner_id),
+    };
+  } catch (err) {
+    console.log('⚠️ shift settings not readable:', err.message);
+    return { mode: shiftScope.PER_STAFF_MODE, ownerId: null };
+  }
+}
+
+// The open shift a sale may be written into, or null.
+//   shop      → the company's open shift (whoever opened it, whoever is selling)
+//   per_staff → the caller's own
+async function findOpenShift(db, companyId, userId, mode) {
+  if (shiftScope.normaliseMode(mode) === shiftScope.SHOP_MODE) {
+    const result = await db.query(
+      `SELECT * FROM shifts
+        WHERE company_id = $1 AND status = 'open'
+        ORDER BY opened_at DESC LIMIT 1`,
+      [companyId]
+    );
+    return result.rows[0] || null;
+  }
+  const result = await db.query(
+    `SELECT * FROM shifts
+      WHERE company_id = $1 AND staff_user_id = $2 AND status = 'open'
+      ORDER BY opened_at DESC LIMIT 1`,
+    [companyId, userId]
+  );
+  return result.rows[0] || null;
+}
+
+// The shift a queued sale belongs to, resolved by the reference the till generated
+// when it opened the shift (offline included).
+//
+// `client_ref` is an unguessable UUID, scoped to the company — never a database id, so
+// a client cannot name somebody else's drawer. In per-staff mode the row must also be
+// the caller's own shift.
+async function findShiftByClientRef(db, companyId, userId, mode, clientRef) {
+  const result = await db.query(
+    `SELECT * FROM shifts WHERE company_id = $1 AND client_ref = $2 LIMIT 1`,
+    [companyId, clientRef]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  const shopMode = shiftScope.normaliseMode(mode) === shiftScope.SHOP_MODE;
+  if (!shopMode && Number(row.staff_user_id) !== Number(userId)) return null;
+  return row;
+}
+
+// Every open shift of the company — what utils/shiftScope.openShiftProblem decides on.
+async function openShiftsFor(db, companyId) {
+  const result = await db.query(
+    `SELECT id, staff_user_id FROM shifts WHERE company_id = $1 AND status = 'open'`,
+    [companyId]
+  );
+  return result.rows || [];
 }
 
 // Plaintext payment secrets must NEVER leave the server — not even to
@@ -378,6 +454,28 @@ router.post('/orders', async (req, res) => {
         }
       }
     }
+    // 🕒 A sale belongs to a shift — for EVERY role, in both modes. This is what makes
+    // the Z-report a cash-up instead of a guess: a sale taken with no shift open can
+    // never be counted into one later, so the till refuses it here instead.
+    const shiftSettings = await companyShiftSettings(req.db, companyId);
+    // A sale the till took OFFLINE names the shift it belongs to by the reference it
+    // generated then (never a database id), so it is attached to the right drawer even
+    // when the sync happens later.
+    const shiftRef = (req.body.shift_ref || '').toString().trim().slice(0, 64);
+    const referencedShift = shiftRef
+      ? await findShiftByClientRef(
+          req.db, companyId, req.user.id, shiftSettings.mode, shiftRef
+        )
+      : null;
+    const saleShift = referencedShift ||
+      await findOpenShift(req.db, companyId, req.user.id, shiftSettings.mode);
+    if (!saleShift) {
+      return res.status(409).json(shiftScope.saleRefusal());
+    }
+    // Stamped from the session — WRITABLE excludes shift_id, so a client can never
+    // attach a sale to somebody else's drawer.
+    body.shift_id = saleShift.id;
+
     const insertOrder = (payload) => {
       const cols = Object.keys(payload);
       const sql = `INSERT INTO orders (${cols.join(', ')}) VALUES (${cols.map((c, i) => `$${i + 1}`).join(', ')}) RETURNING *`;
@@ -1090,24 +1188,49 @@ router.post('/customers/transactions', async (req, res) => {
       }
     }
 
-    const inserted = await req.db.query(
-      `INSERT INTO customer_credit_transactions
-         (company_id, customer_id, kind, amount, reason, order_id, method,
-          performed_by, performed_by_name)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-       RETURNING *`,
-      [
-        companyId,
-        customer.id,
-        kind,
-        amount,
-        req.body.reason ? String(req.body.reason).slice(0, 120) : null,
-        req.body.order_id ? String(req.body.order_id) : null,
-        req.body.method ? String(req.body.method) : null,
-        req.user.id,
-        req.user.username || null,
-      ]
+    // 🕒 The repayment belongs to the shift that received it, so the Z-report's cash
+    // lane can include it — and so the same money is never counted by two open shifts.
+    // A repayment does NOT require a shift (only a sale does): with none open it is
+    // recorded without one and the report falls back to its time window.
+    const settings = await companyShiftSettings(req.db, companyId);
+    const repaymentShift = await findOpenShift(
+      req.db, companyId, req.user.id, settings.mode
     );
+
+    const insertEntry = (withShift) =>
+      req.db.query(
+        `INSERT INTO customer_credit_transactions
+           (company_id, customer_id, kind, amount, reason, order_id, method,
+            performed_by, performed_by_name${withShift ? ', shift_id' : ''})
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${withShift ? ',$10' : ''})
+         RETURNING *`,
+        [
+          companyId,
+          customer.id,
+          kind,
+          amount,
+          req.body.reason ? String(req.body.reason).slice(0, 120) : null,
+          req.body.order_id ? String(req.body.order_id) : null,
+          req.body.method ? String(req.body.method) : null,
+          req.user.id,
+          req.user.username || null,
+          ...(withShift ? [repaymentShift ? repaymentShift.id : null] : []),
+        ]
+      );
+
+    let inserted;
+    try {
+      inserted = await insertEntry(true);
+    } catch (entryErr) {
+      // A database that has not run the boot ALTER yet: the repayment is still
+      // recorded, just without a shift (the report's window fallback covers that row).
+      if (/shift_id/i.test(entryErr.message || '')) {
+        console.log('⚠️ ledger entry retry without shift_id:', entryErr.message);
+        inserted = await insertEntry(false);
+      } else {
+        throw entryErr;
+      }
+    }
     await req.db.query('UPDATE customers SET updated_at = $1 WHERE id = $2', [
       new Date(),
       customer.id,
@@ -2068,19 +2191,19 @@ router.get('/shifts', async (req, res) => {
   }
 });
 
-// The caller's own open shift. Declared before '/shifts/:id' routes so
+// The shift this person may sell into. Declared before '/shifts/:id' routes so
 // "current" is never read as an id.
+//
+//   shop      → the company's open shift, even if somebody else opened it: a
+//               one-seller shop hands the phone over without re-counting the box.
+//   per_staff → the caller's own shift.
 router.get('/shifts/current', async (req, res) => {
   try {
     const companyId = resolveCompanyId(req, res);
     if (companyId == null) return;
-    const result = await req.db.query(
-      `SELECT * FROM shifts
-        WHERE company_id = $1 AND staff_user_id = $2 AND status = 'open'
-        ORDER BY opened_at DESC LIMIT 1`,
-      [companyId, req.user.id]
-    );
-    res.json(result.rows[0] || null);
+    const settings = await companyShiftSettings(req.db, companyId);
+    const shift = await findOpenShift(req.db, companyId, req.user.id, settings.mode);
+    res.json(shift);
   } catch (error) {
     console.error('GET /shifts/current error:', error.message);
     res.status(500).json({ message: 'Failed to load the current shift' });
@@ -2088,6 +2211,14 @@ router.get('/shifts/current', async (req, res) => {
 });
 
 // Open a shift with the float that is in the drawer.
+//
+// A manager / administrator / the company owner may open it for an ACTIVE employee of
+// the same company (`staff_user_id`), and both names are recorded: the shift stays the
+// EMPLOYEE's drawer (their sales land there), while `opened_by_*` says who did the
+// paperwork. A staff member may only open their own.
+//
+// Which shifts already exist depends on the company's mode (utils/shiftScope.js):
+// shop mode holds ONE open shift for the company, per-staff mode one per person.
 router.post('/shifts', async (req, res) => {
   try {
     const companyId = resolveCompanyId(req, res);
@@ -2096,23 +2227,150 @@ router.post('/shifts', async (req, res) => {
     const float = validateOpeningFloat(req.body.opening_float);
     if (!float.ok) return res.status(400).json({ message: float.reason });
 
-    const openShifts = await req.db.query(
-      `SELECT id FROM shifts
-        WHERE company_id = $1 AND staff_user_id = $2 AND status = 'open'`,
-      [companyId, req.user.id]
+    // The till names its shift so a sale taken offline can point at it later. A retry
+    // of a shift that was already sent (the queue draining after a reconnect) answers
+    // with the same row instead of opening a second one.
+    const clientRef = (req.body.client_ref || '').toString().trim().slice(0, 64);
+    if (clientRef) {
+      const existing = await req.db.query(
+        `SELECT * FROM shifts WHERE company_id = $1 AND client_ref = $2 LIMIT 1`,
+        [companyId, clientRef]
+      );
+      if (existing.rows.length > 0) return res.json(existing.rows[0]);
+    }
+
+    const settings = await companyShiftSettings(req.db, companyId);
+    const isOwner =
+      settings.ownerId != null && Number(settings.ownerId) === Number(req.user.id);
+    const allowed = shiftScope.canOpenFor({
+      requester: req.user,
+      targetUserId: req.body.staff_user_id,
+      isOwner,
+    });
+    if (!allowed.ok) return res.status(403).json({ message: allowed.reason });
+
+    // The drawer belongs to an active user of THIS company — never to an id a client
+    // invented, and never to somebody from another tenant.
+    const target = await req.db.query(
+      `SELECT id, username FROM users
+        WHERE id = $1 AND company_id = $2 AND COALESCE(is_active, true) = true`,
+      [allowed.target, companyId]
     );
-    const problem = openShiftProblem(openShifts.rows);
+    if (target.rows.length === 0) {
+      return res.status(404).json({ message: 'Unknown staff member for this company' });
+    }
+    const staff = target.rows[0];
+
+    const openShifts = await openShiftsFor(req.db, companyId);
+    const problem = shiftScope.openShiftProblem({
+      mode: settings.mode,
+      openShifts,
+      targetUserId: staff.id,
+    });
     if (!problem.ok) return res.status(409).json({ message: problem.reason });
 
-    const result = await req.db.query(
-      `INSERT INTO shifts (company_id, staff_user_id, staff_name, status, opening_float)
-       VALUES ($1,$2,$3,'open',$4) RETURNING *`,
-      [companyId, req.user.id, req.user.username || null, float.amount]
+    const insertShift = (withRef) => req.db.query(
+      `INSERT INTO shifts
+         (company_id, staff_user_id, staff_name, status, opening_float,
+          opened_by, opened_by_name${withRef ? ', client_ref' : ''})
+       VALUES ($1,$2,$3,'open',$4,$5,$6${withRef ? ',$7' : ''}) RETURNING *`,
+      [
+        companyId,
+        staff.id,
+        staff.username || null,
+        float.amount,
+        req.user.id,
+        req.user.username || null,
+        ...(withRef ? [clientRef || null] : []),
+      ]
     );
+
+    let result;
+    try {
+      result = await insertShift(true);
+    } catch (insertErr) {
+      // A database that has not run the boot ALTER yet still gets its shift.
+      if (/client_ref/i.test(insertErr.message || '')) {
+        console.log('⚠️ POST /shifts retry without client_ref:', insertErr.message);
+        result = await insertShift(false);
+      } else {
+        throw insertErr;
+      }
+    }
     res.status(201).json(result.rows[0]);
   } catch (error) {
     console.error('POST /shifts error:', error.message);
     res.status(500).json({ message: 'Failed to open this shift' });
+  }
+});
+
+// 🕒 SHIFT MODE — granularity, never an on/off for the rule (utils/shiftScope.js):
+//   shop       one open shift for the company (the one-seller shop)
+//   per_staff  one per person (the team)
+// Managers and the owner only: it decides how the shop holds its drawer.
+router.get('/company/shift-mode', async (req, res) => {
+  try {
+    const companyId = resolveCompanyId(req, res);
+    if (companyId == null) return;
+    const settings = await companyShiftSettings(req.db, companyId);
+    res.json({ mode: settings.mode });
+  } catch (error) {
+    console.error('GET /company/shift-mode error:', error.message);
+    res.status(500).json({ message: 'Failed to read the shift mode' });
+  }
+});
+
+router.patch('/company/shift-mode', async (req, res) => {
+  try {
+    const companyId = resolveCompanyId(req, res);
+    if (companyId == null) return;
+
+    const settings = await companyShiftSettings(req.db, companyId);
+    const isOwner =
+      settings.ownerId != null && Number(settings.ownerId) === Number(req.user.id);
+    if (!isOwner && !shiftScope.isManagerRole(req.user.role)) {
+      return res.status(403).json({ message: 'Only a manager can change the shift mode' });
+    }
+
+    // A typo must not silently become a mode, so the accepted words are listed instead
+    // of normalised from whatever arrived.
+    const raw = String(req.body.mode == null ? '' : req.body.mode)
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    const accepted = [
+      'shop', 'shop_wide', 'company', 'single',
+      'per_staff', 'per_user', 'staff', 'team',
+    ];
+    if (!accepted.includes(raw)) {
+      return res.status(400).json({ message: 'Unknown shift mode' });
+    }
+    const mode = shiftScope.normaliseMode(raw);
+
+    // A shift open right now would keep taking sales into a container the new mode no
+    // longer looks for, so the switch waits for the cash-up.
+    const openShifts = await openShiftsFor(req.db, companyId);
+    const problem = shiftScope.modeSwitchProblem({ openShiftCount: openShifts.length });
+    if (!problem.ok) return res.status(409).json({ message: problem.reason });
+
+    await req.db.query(
+      'UPDATE companies SET shift_mode = $1 WHERE id = $2',
+      [mode, companyId]
+    );
+    await auditLog.record(req.db, {
+      companyId,
+      actorId: req.user.id,
+      actorName: req.user.username || '',
+      action: 'shift_mode.change',
+      target: `company:${companyId}`,
+      // Both sides of the change: "who made one drawer into three" is the question a
+      // shortage months later will ask.
+      detail: `${settings.mode} -> ${mode}`,
+    });
+    res.json({ mode });
+  } catch (error) {
+    console.error('PATCH /company/shift-mode error:', error.message);
+    res.status(500).json({ message: 'Failed to change the shift mode' });
   }
 });
 
@@ -2131,24 +2389,32 @@ router.get('/shifts/:id/summary', async (req, res) => {
     }
     const shift = found.rows[0];
 
-    // The sales of this shift: the orders taken inside its window. CORRECTED
-    // orders are excluded from the sales and reported separately, so a correction
-    // can never silently rewrite a cash-up: a void carries a timestamp, and a
-    // cancellation (the till rolled a sale back before the stock was committed)
+    // The sales of THIS shift. Orders written since the shift owns the sale carry
+    // `shift_id`, so a second open shift — or another cashier — can never share them.
+    // The time window only catches rows written before that column existed, which is
+    // why it is an OR and not the rule.
+    //
+    // CORRECTED orders are excluded from the sales and reported separately, so a
+    // correction can never silently rewrite a cash-up: a void carries a timestamp, and
+    // a cancellation (the till rolled a sale back before the stock was committed)
     // carries `is_active = false` without one.
     const orders = await req.db.query(
-      `SELECT total_amount, amount_paid FROM orders
-        WHERE company_id = $1 AND created_at >= $2
-          AND created_at <= COALESCE($3, CURRENT_TIMESTAMP)
+      `SELECT total_amount, amount_paid, tab_amount, payment_method FROM orders
+        WHERE company_id = $1
+          AND (shift_id = $2
+               OR (shift_id IS NULL AND created_at >= $3
+                   AND created_at <= COALESCE($4, CURRENT_TIMESTAMP)))
           AND voided_at IS NULL AND is_active = true`,
-      [companyId, shift.opened_at, shift.closed_at]
+      [companyId, shift.id, shift.opened_at, shift.closed_at]
     );
     const voids = await req.db.query(
       `SELECT total_amount, voided_at, is_active FROM orders
         WHERE company_id = $1 AND (voided_at IS NOT NULL OR is_active = false)
-          AND COALESCE(voided_at, created_at) >= $2
-          AND COALESCE(voided_at, created_at) <= COALESCE($3, CURRENT_TIMESTAMP)`,
-      [companyId, shift.opened_at, shift.closed_at]
+          AND (shift_id = $2
+               OR (shift_id IS NULL
+                   AND COALESCE(voided_at, created_at) >= $3
+                   AND COALESCE(voided_at, created_at) <= COALESCE($4, CURRENT_TIMESTAMP)))`,
+      [companyId, shift.id, shift.opened_at, shift.closed_at]
     );
 
     // Items given back over the counter in this window. Read from the movements
@@ -2174,11 +2440,30 @@ router.get('/shifts/:id/summary', async (req, res) => {
       console.log('⚠️ Shift returns line skipped:', retErr.message);
     }
 
+    // 💰 Money customers handed over against their TAB in this shift (not a sale).
+    // The method decides the pot: a cash repayment enters the drawer, a mobile-money
+    // one stays on the phone. Best-effort, and window-based for rows written before
+    // the ledger carried a shift_id.
+    let repayments = { rows: [] };
+    try {
+      repayments = await req.db.query(
+        `SELECT kind, amount, method FROM customer_credit_transactions
+          WHERE company_id = $1 AND kind = 'payment'
+            AND (shift_id = $2
+                 OR (shift_id IS NULL AND created_at >= $3
+                     AND created_at <= COALESCE($4, CURRENT_TIMESTAMP)))`,
+        [companyId, shift.id, shift.opened_at, shift.closed_at]
+      );
+    } catch (repErr) {
+      console.log('⚠️ Shift repayments line skipped:', repErr.message);
+    }
+
     res.json(summariseShift({
       shift,
       orders: orders.rows,
       voids: orderVoid.summariseVoids(voids.rows),
       returns: orderReturn.summariseReturns(returns.rows),
+      repayments: repayments.rows,
     }));
   } catch (error) {
     console.error('GET /shifts/:id/summary error:', error.message);
@@ -2212,18 +2497,26 @@ router.patch('/shifts/:id', async (req, res) => {
       ? Math.max(0, Number(req.body.cash_payouts) || 0)
       : Number(shift.cash_payouts) || 0;
 
+    // The same predicate the live Z-report uses, so the numbers frozen on the row are
+    // exactly the numbers the cashier just saw: this shift's orders (shift_id), with
+    // the old time window only for rows that predate the column, and neither voided
+    // nor cancelled sales in the totals — they are reported as corrections instead.
     const orders = await req.db.query(
-      `SELECT total_amount, amount_paid FROM orders
-        WHERE company_id = $1 AND created_at >= $2
-          AND created_at <= CURRENT_TIMESTAMP
-          AND voided_at IS NULL`,
-      [companyId, shift.opened_at]
+      `SELECT total_amount, amount_paid, tab_amount, payment_method FROM orders
+        WHERE company_id = $1
+          AND (shift_id = $2
+               OR (shift_id IS NULL AND created_at >= $3
+                   AND created_at <= CURRENT_TIMESTAMP))
+          AND voided_at IS NULL AND is_active = true`,
+      [companyId, shift.id, shift.opened_at]
     );
     const voids = await req.db.query(
       `SELECT total_amount, voided_at FROM orders
-        WHERE company_id = $1 AND voided_at IS NOT NULL
-          AND voided_at >= $2 AND voided_at <= CURRENT_TIMESTAMP`,
-      [companyId, shift.opened_at]
+        WHERE company_id = $1 AND (voided_at IS NOT NULL OR is_active = false)
+          AND (shift_id = $2
+               OR (shift_id IS NULL AND COALESCE(voided_at, created_at) >= $3
+                   AND COALESCE(voided_at, created_at) <= CURRENT_TIMESTAMP))`,
+      [companyId, shift.id, shift.opened_at]
     );
 
     // The Returns line of the window, from the movements ledger (see
@@ -2260,6 +2553,21 @@ router.patch('/shifts/:id', async (req, res) => {
       console.log('⚠️ Shift payment breakdown skipped:', payErr.message);
     }
 
+    // 💰 Debt repayments of this shift: cash into the drawer, mobile money not.
+    let repayments = { rows: [] };
+    try {
+      repayments = await req.db.query(
+        `SELECT kind, amount, method FROM customer_credit_transactions
+          WHERE company_id = $1 AND kind = 'payment'
+            AND (shift_id = $2
+                 OR (shift_id IS NULL AND created_at >= $3
+                     AND created_at <= CURRENT_TIMESTAMP))`,
+        [companyId, shift.id, shift.opened_at]
+      );
+    } catch (repErr) {
+      console.log('⚠️ Shift repayments line skipped:', repErr.message);
+    }
+
     const summary = summariseShift({
       shift: {
         ...shift,
@@ -2271,6 +2579,7 @@ router.patch('/shifts/:id', async (req, res) => {
       payments: payments.rows,
       voids: orderVoid.summariseVoids(voids.rows),
       returns: orderReturn.summariseReturns(returns.rows),
+      repayments: repayments.rows,
     });
 
     const result = await req.db.query(

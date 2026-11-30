@@ -11,8 +11,10 @@
  * Run with: npm test
  */
 const {
+  methodLane,
   summariseOrders,
   summarisePayments,
+  summariseRepayments,
   summariseShift,
   cashVariance,
   isOpen,
@@ -241,5 +243,155 @@ describe('shift state and permissions', () => {
     const result = validateClose({ shift: closedShift, cashCounted: 1000 });
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/already closed/i);
+  });
+});
+
+// ---------------------------------------------------------------- the five pots
+// Money at the end of a shift is in ONE place, and only the drawer can be counted.
+// Before this split the report summed `amount_paid` whatever the method, so every
+// mobile-money sale made the drawer look short by exactly its value, and the change
+// handed back looked like cash kept.
+describe('which pot a sale belongs to', () => {
+  test('the app names, provider rails and the legacy default', () => {
+    expect(methodLane('cash')).toBe('cash');
+    expect(methodLane('mtnMobileMoney')).toBe('mtn');
+    expect(methodLane('MTN MoMo')).toBe('mtn');
+    expect(methodLane('orangeMoney')).toBe('orange');
+    expect(methodLane('card')).toBe('card');
+    expect(methodLane('visa')).toBe('card');
+    expect(methodLane('paypal')).toBe('other');
+    // A row that predates the column is read as cash — what the report did before,
+    // so the change can never make a drawer look fuller than it used to.
+    expect(methodLane(null)).toBe('cash');
+    expect(methodLane('')).toBe('cash');
+  });
+});
+
+describe('the five pots — where the money actually is', () => {
+  test('a mobile-money sale never enters the drawer', () => {
+    const summary = summariseShift({
+      shift: openShift, // float 5000
+      orders: [
+        { total_amount: '10000.00', amount_paid: '10000.00', payment_method: 'cash' },
+        { total_amount: '20000.00', amount_paid: '20000.00', payment_method: 'mtnMobileMoney' },
+      ],
+    });
+    // float 5000 + cash 10000 — the MTN 20000 is on the phone, not in the box.
+    expect(summary.cashSales).toBe(10000);
+    expect(summary.expectedCash).toBe(15000);
+    expect(summary.lanes.mtn.sales).toBe(20000);
+    expect(summary.lanes.mtn.net).toBe(20000);
+    expect(summary.lanes.cash.net).toBe(10000);
+  });
+
+  test('change is not cash kept', () => {
+    // An 8 500 sale paid with a 10 000 note: 1 500 goes back over the counter.
+    const summary = summariseShift({
+      shift: openShift, // float 5000
+      orders: [{
+        total_amount: '8500.00',
+        amount_paid: '10000.00',
+        balance: '1500.00',
+        payment_method: 'cash',
+      }],
+    });
+    expect(summary.collected).toBe(10000); // what was handed over
+    expect(summary.cashSales).toBe(8500); // what stayed in the box
+    expect(summary.expectedCash).toBe(13500); // NOT 15000
+  });
+
+  test('a tab is a debt: not cash, and not a mobile-money receipt', () => {
+    const summary = summariseShift({
+      shift: openShift,
+      orders: [{
+        total_amount: '5000.00',
+        amount_paid: '3000.00',
+        tab_amount: '2000.00',
+        payment_method: 'cash',
+      }],
+    });
+    expect(summary.onCredit).toBe(2000);
+    expect(summary.cashSales).toBe(3000);
+    expect(summary.expectedCash).toBe(8000); // 5000 float + 3000 cash
+    expect(summary.lanes.credit.net).toBe(2000);
+  });
+
+  test('the electronic rails are separate lines, in separate pots', () => {
+    const summary = summariseShift({
+      shift: openShift,
+      orders: [
+        { total_amount: '1000.00', amount_paid: '1000.00', payment_method: 'mtnMobileMoney' },
+        { total_amount: '2000.00', amount_paid: '2000.00', payment_method: 'orangeMoney' },
+        { total_amount: '3000.00', amount_paid: '3000.00', payment_method: 'card' },
+      ],
+    });
+    expect(summary.expectedCash).toBe(5000); // the float only
+    expect(summary.lanes.mtn.sales).toBe(1000);
+    expect(summary.lanes.orange.sales).toBe(2000);
+    expect(summary.lanes.card.sales).toBe(3000);
+  });
+
+  test('a cash debt repayment enters the drawer; a mobile-money one does not', () => {
+    const summary = summariseShift({
+      shift: openShift,
+      orders: [],
+      repayments: [
+        { kind: 'payment', amount: '4000.00', method: 'cash' },
+        { kind: 'payment', amount: '6000.00', method: 'mtnMobileMoney' },
+        // A charge is a debt being created, not money coming in.
+        { kind: 'charge', amount: '9999.00', method: 'cash' },
+      ],
+    });
+    expect(summary.cashRepayments).toBe(4000);
+    expect(summary.repayments.total).toBe(10000);
+    expect(summary.expectedCash).toBe(9000); // 5000 float + 4000
+    expect(summary.lanes.mtn.repayments).toBe(6000);
+    expect(summary.lanes.cash.repayments).toBe(4000);
+  });
+
+  test('a provider refund is never taken off the drawer', () => {
+    const summary = summariseShift({
+      shift: openShift,
+      orders: [{ total_amount: '10000.00', amount_paid: '10000.00', payment_method: 'cash' }],
+      returns: {
+        returnCount: 1,
+        returnUnits: 1,
+        returnValue: 2000,
+        cashReturnValue: 0,
+        providerReturnValue: 2000,
+      },
+    });
+    expect(summary.expectedCash).toBe(15000); // 5000 float + 10000 cash, untouched
+    expect(summary.providerReturnValue).toBe(2000);
+    expect(summary.lanes.cash.refunds).toBe(0);
+  });
+
+  test('a row with no method is read as cash, exactly as before the split', () => {
+    const summary = summariseShift({
+      shift: openShift,
+      orders: [{ total_amount: '1000.00', amount_paid: '1000.00' }],
+    });
+    expect(summary.cashSales).toBe(1000);
+    expect(summary.expectedCash).toBe(6000);
+  });
+});
+
+describe('repayments on their own', () => {
+  test('only kind "payment" is money in, and each keeps its method', () => {
+    const totals = summariseRepayments([
+      { kind: 'payment', amount: 1500, method: 'orangeMoney' },
+      { kind: 'charge', amount: 1500, method: 'cash' },
+      { kind: 'payment', amount: null, method: 'cash' },
+    ]);
+    expect(totals.total).toBe(1500);
+    expect(totals.byLane.orange).toBe(1500);
+    expect(totals.cash).toBe(0);
+  });
+
+  test('an empty ledger is zero everywhere', () => {
+    const totals = summariseRepayments([]);
+    expect(totals.total).toBe(0);
+    expect(totals.cash).toBe(0);
+    expect(totals.byLane.mtn).toBe(0);
   });
 });

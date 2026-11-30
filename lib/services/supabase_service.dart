@@ -9,6 +9,54 @@ import 'secure_storage_service.dart';
 // ✅ Import for Realtime
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// What a sale write produced — and, when it was refused, WHY.
+///
+/// The backend refuses a sale while no shift is open (`code: 'SHIFT_REQUIRED'`), and
+/// the till must say that instead of "could not save": the operator can fix it in one
+/// tap. A refused sale must also never survive as a phantom sale in the local history,
+/// which is why the caller gets the code rather than a bare `false`.
+class OrderSaveResult {
+  const OrderSaveResult(this.ok, {this.code});
+
+  final bool ok;
+
+  /// The backend's machine-readable refusal (`SHIFT_REQUIRED`), or a local marker
+  /// ('offline' / 'network' / 'http_5xx') when there was no usable answer at all.
+  final String? code;
+
+  bool get shiftRequired => code == SupabaseService.shiftRequiredCode;
+
+  /// Worth keeping for a later attempt: nothing answered, the server faulted, or the
+  /// session has to be refreshed — the same sale will probably be accepted later.
+  ///
+  /// A refusal the operator must fix (no shift, a bad payment split, a validation
+  /// error) is NOT retryable: retrying it would only lose the same sale again, later.
+  bool get retryable =>
+      !ok &&
+      (code == null ||
+          code == 'offline' ||
+          code == 'network' ||
+          code == 'http_401' ||
+          (code ?? '').startsWith('http_5'));
+}
+
+/// What opening a shift produced.
+///
+/// `offline` is the important one: no answer is not a refusal, and a till that cannot
+/// reach the server must still be able to open the drawer it is standing in front of.
+class ShiftOpenResult {
+  const ShiftOpenResult({this.row, this.code});
+
+  final Map<String, dynamic>? row;
+
+  /// The refusal's code (or 'offline' / 'network'), null when it succeeded.
+  final String? code;
+
+  bool get ok => row != null;
+
+  bool get offline => !ok && (code == 'offline' || code == 'network' || code == null);
+}
+
 /// Outcome of an atomic stock movement (sell / adjust).
 class StockMoveResult {
   final bool ok;
@@ -102,6 +150,10 @@ class LedgerWriteResult {
 }
 
 class SupabaseService {
+  /// The refusal a sale gets when nobody has a shift open (backend
+  /// utils/shiftScope.js). It is a CODE, not prose, so the till can translate it.
+  static const String shiftRequiredCode = 'SHIFT_REQUIRED';
+
   static int? _currentCompanyId;
   static int? _currentUserId;
   static bool _isCustomerMode = false;
@@ -667,48 +719,62 @@ class SupabaseService {
     }
   }
 
-  static Future<bool> saveOrder(Map<String, dynamic> order) async {
+  /// The body a sale is written with.
+  ///
+  /// Public because the OFFLINE OUTBOX stores exactly this: a sale taken offline has to
+  /// be pushed later as the same payload, with its OWN time (not the hour it synced) and
+  /// the reference of the shift it was taken in.
+  static Map<String, dynamic> mapOrderPayload(
+    Map<String, dynamic> order, {
+    String? shiftRef,
+  }) {
+    final items = order['items'];
+    final itemsJson = items is String ? items : jsonEncode(items);
+    // 🕒 The sale's own time: an offline sale synced later must land in the shift it
+    // was taken in, not in whichever drawer happens to be open when it syncs.
+    final date = (order['date'] ?? DateTime.now().toIso8601String()).toString();
+    final ref = (shiftRef ?? order['shift_ref'] ?? '').toString().trim();
+    return {
+      'id': order['id']?.toString() ?? '',
+      'company_id': _currentCompanyId,
+      'items': itemsJson,
+      'total_amount': asDouble(order['totalAmount']) ?? 0,
+      'amount_paid': asDouble(order['amountPaid']) ?? 0,
+      'balance': asDouble(order['balance']) ?? 0,
+      'tab_amount': asDouble(order['tabAmount']) ?? 0,
+      if (order['customerId'] != null) 'customer_id': order['customerId'],
+      'receipt_number': order['receiptNumber'] ?? '',
+      'date': date,
+      'created_at': date,
+      'is_active': order['isActive'] ?? true,
+      'customer_name': order['customerName'] ?? '',
+      'staff_name': (order['staffName'] ?? order['staff_name'] ?? '').toString(),
+      // 💸 How the sale was paid. The refund lane is read from it later, so a
+      // CamerPay sale is refunded at CamerPay and a cash sale out of the drawer.
+      'payment_method': (order['paymentMethod'] ??
+              order['payment_method'] ??
+              'cash')
+          .toString(),
+      'created_by': _currentUserId,
+      // 🕒 The shift it belongs to, by the reference the till generated — never a
+      // database id. The backend resolves it to a shift of this company (and this
+      // user, in per-staff mode).
+      if (ref.isNotEmpty) 'shift_ref': ref,
+    };
+  }
+
+  static Future<OrderSaveResult> saveOrder(
+    Map<String, dynamic> order, {
+    String? shiftRef,
+  }) async {
     if (!canUseSupabase) {
       print('⚠️ Cannot save order - Supabase not available');
-      return false;
+      return const OrderSaveResult(false, code: 'offline');
     }
 
     try {
       print('📤 Saving order to Supabase: ${order['id']}');
-      print('📦 Order data received: $order');
-
-      String itemsJson;
-      if (order['items'] is String) {
-        itemsJson = order['items'];
-      } else {
-        itemsJson = jsonEncode(order['items']);
-      }
-
-      final mappedOrder = {
-        'id': order['id']?.toString() ?? '',
-        'company_id': _currentCompanyId,
-        'items': itemsJson,
-        'total_amount': asDouble(order['totalAmount']) ?? 0,
-        'amount_paid': asDouble(order['amountPaid']) ?? 0,
-        'balance': asDouble(order['balance']) ?? 0,
-        'tab_amount': asDouble(order['tabAmount']) ?? 0,
-        if (order['customerId'] != null) 'customer_id': order['customerId'],
-        'receipt_number': order['receiptNumber'] ?? '',
-        'date': order['date'] ?? DateTime.now().toIso8601String(),
-        'is_active': order['isActive'] ?? true,
-        'customer_name': order['customerName'] ?? '',
-        'staff_name': (order['staffName'] ?? order['staff_name'] ?? '').toString(),
-        // 💸 How the sale was paid. The refund lane is read from it later, so a
-        // CamerPay sale is refunded at CamerPay and a cash sale out of the drawer.
-        'payment_method': (order['paymentMethod'] ??
-                order['payment_method'] ??
-                'cash')
-            .toString(),
-        'created_by': _currentUserId,
-        'created_at': DateTime.now().toIso8601String(),
-      };
-
-      print('📦 Mapped order: $mappedOrder');
+      final mappedOrder = mapOrderPayload(order, shiftRef: shiftRef);
 
       final response = await http.post(
         Uri.parse(ApiConfig.dataOrders),
@@ -719,15 +785,34 @@ class SupabaseService {
       print('📨 Order save response: ${response.statusCode}');
       if (response.statusCode == 201) {
         print('✅ Order saved to Supabase');
-        return true;
-      } else {
-        print('❌ Failed to save order: ${response.body}');
-        return false;
+        return const OrderSaveResult(true);
       }
+      print('❌ Failed to save order: ${response.body}');
+      // A refusal carries a code (`SHIFT_REQUIRED`) so the till can explain it; a bare
+      // HTTP status becomes one too, because "5xx = try later" and "4xx = will not
+      // change" are different decisions for the outbox.
+      return OrderSaveResult(
+        false,
+        code: _refusalCode(response.body) ?? 'http_${response.statusCode}',
+      );
     } catch (e) {
       print('❌ Supabase saveOrder error: $e');
-      return false;
+      return const OrderSaveResult(false, code: 'network');
     }
+  }
+
+  /// The machine code of a refused write, or null when the body is not JSON.
+  static String? _refusalCode(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final code = decoded['code'] ?? decoded['error'];
+        return code == null ? null : code.toString();
+      }
+    } catch (_) {
+      // A proxy error page or a timeout body: no code to act on.
+    }
+    return null;
   }
 
   /// Cancels a sale that never completed (a refused stock commit, a rolled-back
@@ -1565,26 +1650,40 @@ class SupabaseService {
     }
   }
 
-  /// Opens a shift with the float that is in the drawer. Returns the created
-  /// row, or null (e.g. when a shift is already open for this user).
-  static Future<Map<String, dynamic>?> openShift({
+  /// Opens a shift with the float that is in the drawer.
+  ///
+  /// [clientRef] is the till's own name for this shift: it makes the call idempotent
+  /// (a retry answers with the same row) and lets a sale taken offline point at the
+  /// drawer it belongs to.
+  static Future<ShiftOpenResult> openShift({
     required double openingFloat,
+    String? clientRef,
   }) async {
-    if (!canUseSupabase) return null;
+    if (!canUseSupabase) return const ShiftOpenResult(code: 'offline');
     try {
+      final ref = (clientRef ?? '').trim();
       final response = await http.post(
         Uri.parse(ApiConfig.dataShifts),
         headers: await _authedHeaders(),
-        body: jsonEncode({'opening_float': openingFloat}),
+        body: jsonEncode({
+          'opening_float': openingFloat,
+          if (ref.isNotEmpty) 'client_ref': ref,
+        }),
       );
-      if (response.statusCode != 201) {
-        print('❌ Failed to open the shift: ${response.body}');
-        return null;
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) return ShiftOpenResult(row: decoded);
+        return const ShiftOpenResult(code: 'bad_response');
       }
-      return Map<String, dynamic>.from(jsonDecode(response.body));
+      print('❌ Failed to open the shift: ${response.body}');
+      // A refusal (already open, not your staff member…) is NOT offline: the till must
+      // not open a phantom drawer and sell into it.
+      return ShiftOpenResult(
+        code: _refusalCode(response.body) ?? 'http_${response.statusCode}',
+      );
     } catch (e) {
       print('❌ Supabase openShift error: $e');
-      return null;
+      return const ShiftOpenResult(code: 'network');
     }
   }
 
@@ -1604,6 +1703,50 @@ class SupabaseService {
     } catch (e) {
       print('❌ Supabase getShiftSummary error: $e');
       return null;
+    }
+  }
+
+  /// The company's shift granularity: `shop` (one drawer for the shop) or `per_staff`
+  /// (one per person). Null when it could not be read.
+  static Future<String?> getShiftMode() async {
+    if (!canUseSupabase) return null;
+    try {
+      final response = await http.get(
+        Uri.parse(ApiConfig.dataCompanyShiftMode),
+        headers: await _authedHeaders(),
+      );
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['mode'] != null) {
+        return decoded['mode'].toString();
+      }
+      return null;
+    } catch (e) {
+      print('❌ Supabase getShiftMode error: $e');
+      return null;
+    }
+  }
+
+  /// Change the shift mode. Returns null on success, or a code the screen translates:
+  /// `locked` (a shift is open), `forbidden`, `offline`, `unknown`.
+  static Future<String?> setShiftMode(String mode) async {
+    if (!canUseSupabase) return 'offline';
+    try {
+      final response = await http.patch(
+        Uri.parse(ApiConfig.dataCompanyShiftMode),
+        headers: await _authedHeaders(),
+        body: jsonEncode({'mode': mode}),
+      );
+      if (response.statusCode == 200) return null;
+      if (response.statusCode == 409) return 'locked';
+      if (response.statusCode == 403 || response.statusCode == 401) {
+        return 'forbidden';
+      }
+      print('⚠️ setShiftMode HTTP ${response.statusCode}: ${response.body}');
+      return 'unknown';
+    } catch (e) {
+      print('❌ Supabase setShiftMode error: $e');
+      return 'offline';
     }
   }
 

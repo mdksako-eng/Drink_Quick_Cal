@@ -10,6 +10,8 @@ import 'package:drinks_calculator_fixed/services/supabase_service.dart';
 import 'package:drinks_calculator_fixed/services/notification_service.dart';
 import 'package:drinks_calculator_fixed/utils/json_num.dart';
 import 'package:drinks_calculator_fixed/utils/order_totals.dart';
+import 'package:drinks_calculator_fixed/utils/payment_error_helper.dart';
+import 'package:drinks_calculator_fixed/services/offline_sale_queue.dart';
 
 class Order {
   final String id;
@@ -332,7 +334,8 @@ class OrderProvider with ChangeNotifier {
       {String staffName = '',
       int? customerId,
       double tabAmount = 0,
-      String paymentMethod = 'cash'}) async {
+      String paymentMethod = 'cash',
+      String? shiftRef}) async {
     try {
       _isLoading = true;
       notifyListeners();
@@ -383,8 +386,27 @@ class OrderProvider with ChangeNotifier {
 
       // Sync to Supabase
       if (SupabaseService.canUseSupabase) {
-        final success = await SupabaseService.saveOrder(order.toJson());
-        print('🔍 Order save to Supabase: ${success ? "SUCCESS" : "FAILED"}');
+        final saved = await SupabaseService.saveOrder(
+          order.toJson(),
+          shiftRef: shiftRef,
+        );
+        print('🔍 Order save to Supabase: ${saved.ok ? "SUCCESS" : "FAILED"}');
+        if (saved.shiftRequired) {
+          // 🔒 The server refused the sale because nobody has a shift open. It must not
+          // survive locally as a phantom sale — and no stock may move for a sale the
+          // server never accepted — so the local copy is dropped before throwing.
+          _orderHistory.removeWhere((existing) => existing.id == order.id);
+          await _saveOrders();
+          throw const ShiftRequiredFailure();
+        }
+        if (!saved.ok && saved.retryable) {
+          // 📴 No answer (or a server fault): the sale is real money, so it is kept in
+          // the outbox with its OWN time and the shift it belongs to, and pushed when
+          // the connection returns. Nothing is dropped and nothing is invented.
+          await OfflineSaleQueue.enqueueOrder(
+            SupabaseService.mapOrderPayload(order.toJson(), shiftRef: shiftRef),
+          );
+        }
       } else {
         print('⚠️ Cannot sync order - Supabase not available');
       }
@@ -395,7 +417,11 @@ class OrderProvider with ChangeNotifier {
       return order;
     } catch (e) {
       print('❌ Error creating order: $e');
-      Helpers.showToast('Error creating order');
+      // A shift refusal already carries its own, actionable sentence and the till
+      // shows it — a second generic "Error creating order" would bury it.
+      if (e is! ShiftRequiredFailure) {
+        Helpers.showToast('Error creating order');
+      }
       rethrow;
     } finally {
       _isLoading = false;

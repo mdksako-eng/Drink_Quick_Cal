@@ -177,7 +177,24 @@ describe('shift / cash-up hardening', () => {
     expect(routes).toContain(
       'validateClose({ shift, cashCounted: req.body.cash_counted })'
     );
-    expect(routes).toContain('openShiftProblem(openShifts.rows)');
+    // The "one open shift" decision moved to utils/shiftScope.js when the mode switch
+    // arrived (shop = one for the company, per_staff = one per person); the route must
+    // still consult it before inserting.
+    expect(routes).toContain('shiftScope.openShiftProblem({');
+  });
+
+  test('every sale is attached to a shift — no role is exempt', () => {
+    const routes = read('routes/data.routes.js');
+    const scope = read('utils/shiftScope.js');
+    // Stamped from the session's open shift…
+    expect(routes).toContain('body.shift_id = saleShift.id');
+    // …and a sale with no shift is refused, for everybody (409 SHIFT_REQUIRED).
+    expect(routes).toContain('shiftScope.saleRefusal()');
+    expect(scope).toContain("SHIFT_REQUIRED");
+    // The Z-report reads the sale's own shift, keeping the window only as a fallback
+    // for rows that predate the column.
+    expect(routes).toContain('shift_id = $2');
+    expect(routes).toContain('shift_id IS NULL');
   });
 
   test('the Z-report is frozen onto the row when the shift closes', () => {

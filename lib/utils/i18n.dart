@@ -401,6 +401,44 @@ const Map<String, String> _en = {
   'shiftOpenedAt': 'Opened',
   'shiftAlreadyOpen': 'You already have an open shift',
   'shiftOpenFailed': 'Could not open the shift',
+  'shiftRequiredToSell':
+      'No shift is open — open one before selling this sale.',
+  'shiftLanesTitle': 'Where the money is',
+  'shiftLanesHint':
+      'Only the cash drawer is counted. MTN, Orange and card money is already on the '
+      'phone or in your account.',
+  'shiftLaneCash': 'Cash in the drawer',
+  'shiftLaneMtn': 'MTN Mobile Money',
+  'shiftLaneOrange': 'Orange Money',
+  'shiftLaneCard': 'Card (CamerPay)',
+  'shiftLaneCredit': 'On credit (tab)',
+  'shiftLaneOther': 'Other',
+  'shiftOfflineCashUp':
+      'This shift was opened offline. Reconnect to cash it up — the Z-report comes '
+      'from the server.',
+  'shiftPendingSales':
+      'Some sales have not reached the server yet. Sync them before cashing up.',
+  'shiftRejectedSales': 'Sales the server refused',
+  'shiftRejectedView': 'View',
+  'shiftRejectedHint':
+      'These sales were taken on this phone but will never be accepted as they are. '
+      'Report them to the manager so the money can be reconciled by hand.',
+  'rejectedSalesEmpty': 'No sale has been refused.',
+  'rejectedSalesShare': 'Send to the manager',
+  'shiftModeTitle': 'Shifts in this shop',
+  'shiftModeShop': 'One shift for the whole shop',
+  'shiftModePerStaff': 'One shift per person',
+  'shiftModeHint':
+      'One shift for the shop suits a single seller. One per person gives each cashier '
+      'their own drawer and their own cash-up.',
+  'shiftModeUnknown': 'Unknown',
+  'shiftModeChanged': 'Shift mode updated',
+  'shiftModeLocked': 'Close the open shift before changing the shift mode.',
+  'shiftModeForbidden': 'Only a manager can change the shift mode.',
+  'shiftModeFailed': 'Could not change the shift mode.',
+  'shiftOtherOpenHint':
+      "another person's shift is still open here. Close it (and count the cash) "
+      'before opening yours.',
   'shiftNoShift': 'No shift is open',
   'shiftNoShiftHint':
       'Open a shift with the cash in the drawer to start your cash-up.',
@@ -2046,6 +2084,44 @@ const Map<String, String> _fr = {
   'shiftOpenedAt': 'Ouvert à',
   'shiftAlreadyOpen': 'Vous avez déjà un service ouvert',
   'shiftOpenFailed': "Impossible d'ouvrir le service",
+  'shiftRequiredToSell':
+      'Aucun service ouvert — ouvrez-en un avant de vendre.',
+  'shiftLanesTitle': "Où se trouve l'argent",
+  'shiftLanesHint':
+      "Seule la caisse en espèces se compte. L'argent MTN, Orange et carte est déjà "
+      'sur le téléphone ou sur votre compte.',
+  'shiftLaneCash': 'Espèces en caisse',
+  'shiftLaneMtn': 'MTN Mobile Money',
+  'shiftLaneOrange': 'Orange Money',
+  'shiftLaneCard': 'Carte (CamerPay)',
+  'shiftLaneCredit': 'À crédit (ardoise)',
+  'shiftLaneOther': 'Autre',
+  'shiftOfflineCashUp':
+      'Ce service a été ouvert hors ligne. Reconnectez-vous pour arrêter la caisse — '
+      'le rapport Z vient du serveur.',
+  'shiftPendingSales':
+      "Certaines ventes ne sont pas encore arrivées au serveur. Synchronisez-les avant d'arrêter la caisse.",
+  'shiftRejectedSales': 'Ventes refusées par le serveur',
+  'shiftRejectedView': 'Voir',
+  'shiftRejectedHint':
+      'Ces ventes ont été prises sur ce téléphone mais ne seront jamais acceptées en '
+      "l'état. Signalez-les au gérant pour réconcilier l'argent à la main.",
+  'rejectedSalesEmpty': "Aucune vente n'a été refusée.",
+  'rejectedSalesShare': 'Envoyer au gérant',
+  'shiftModeTitle': 'Services de cette entreprise',
+  'shiftModeShop': 'Un seul service pour toute la boutique',
+  'shiftModePerStaff': 'Un service par personne',
+  'shiftModeHint':
+      'Un seul service convient à un vendeur unique. Un service par personne donne à '
+      'chaque caissier sa propre caisse et son propre arrêté.',
+  'shiftModeUnknown': 'Inconnu',
+  'shiftModeChanged': 'Mode de service mis à jour',
+  'shiftModeLocked': 'Fermez le service ouvert avant de changer le mode de service.',
+  'shiftModeForbidden': 'Seul un gérant peut changer le mode de service.',
+  'shiftModeFailed': 'Impossible de changer le mode de service.',
+  'shiftOtherOpenHint':
+      "le service d'une autre personne est encore ouvert ici. Fermez-le (et comptez "
+      "l'argent) avant d'ouvrir le vôtre.",
   'shiftNoShift': 'Aucun service ouvert',
   'shiftNoShiftHint':
       'Ouvrez un service avec le fond de caisse pour commencer.',
