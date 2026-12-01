@@ -81,10 +81,16 @@ A build whose digest is not `c911a03d…` came from a different key and will not
 **Build 5** (`v1.1.0-build5`, versionCode 5, 86 922 658 bytes) is signed with the same key as
 build 4, so it upgrades in place. SHA-256
 `A17F40E150EC87923C69344D7B71C7943E2CAC1B75FFA9F951E14A9C97D007DD` — confirmed by GitHub's
-server-side digest of the uploaded asset, not only by a local hash. ⚠️ It is **not on the shop's
-download route yet**: R2 is the ladder's first rung and still holds build 4, so overwrite
-`drink-quick-cal-apk/app-release.apk` (needs `wrangler login`), then set `APP_LATEST_BUILD=5` and
-`APP_APK_SHA256=A17F40E1…07DD` on Render.
+server-side digest of the uploaded asset, not only by a local hash. It went live on the shop route
+on 2026-12-01 (R2 overwritten, `APP_LATEST_BUILD=5`); the Worker's own bytes were downloaded and
+hashed to that value.
+
+**Build 6** (`v1.1.0-build6`, versionCode 6, 86 939 042 bytes) — same key, in-place upgrade again.
+SHA-256 `2E200D13546C011BC4AF1682A1F3A61D73B340F5EF61A3752C49AD04A38F7FF7`. It carries five
+reported fixes: a manager sees and may close any ongoing shift; a shift follows the session, so
+another user or another company never inherits it; the invoice renders in the light theme again
+(a getter recursion used to overflow those boxes); and notifications are cleared when the company
+changes.
 
 ---
 
