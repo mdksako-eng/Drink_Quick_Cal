@@ -475,6 +475,18 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
 - Until build 5 reaches the phones, build-4 shops must **open a shift first**: the deployed backend
   refuses a sale with no shift, and build 4 reports that refusal as a success.
 
+## Dependabot pass on the backend tree (2026-12-01)
+- **`npm audit --omit=dev` = 0**: nothing the running server executes is affected. GitHub's badge
+  scans the whole lockfile, dev tools included, which is why it reads scarier than reality.
+- Full audit **1 critical + 19 moderate → 0 critical + 19 moderate**, via `npm audit fix` (the
+  critical was `cross-spawn`) and an in-range `npm update jest nodemon` (jest 30.5.2 /
+  nodemon 3.1.14).
+- The 19 left are all inside **jest's own dev tree** (`glob ≤ 14.0.5`, `minimatch ≤ 11.0.0`,
+  `babel-plugin-istanbul`) with **no in-range fix published**. `--force` would jump the test
+  toolchain a major for no shop-facing gain — deliberately not taken, and it would weaken the
+  harness that proves the backend.
+- Gates after the change: backend **780/780**, `node --check server.js` clean.
+
 ## Not started
 
 - **Phase 4 — Real-time IoT sensor integration (automated replenishment)** ⬜ needs
