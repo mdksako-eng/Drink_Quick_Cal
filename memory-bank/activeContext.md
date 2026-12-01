@@ -2,7 +2,7 @@
 
 _Updated: 2026-12-01_
 
-## Build 5 is built, signed and published as a release — R2 is still the blocker (2026-12-01) 🟡
+## Build 5 is built, signed and LIVE on the shop route (2026-12-01) ✅
 - **`flutter build apk --release` succeeded** (518 s, `build/` had been deleted so it was a full
   rebuild): `versionCode 5`, `versionName 1.1.0` (`aapt2 dump badging`), **86 922 658 bytes**,
   `apksigner` cert **`c911a03d…356a49c5f`** — the same key as build 4, so it upgrades in place
@@ -14,13 +14,16 @@ _Updated: 2026-12-01_
   bump), asset `app-release.apk`. The upload used the credential Git Credential Manager already
   holds for `github.com` — no new secret. `wrangler.jsonc` now points `APK_RELEASE_TAG` /
   `APK_UPSTREAM` at build 5.
-- ⚠️ **Shops still receive build 4.** The Worker's ladder tries **R2 first** and the bucket still
-  holds the previous build, and this machine cannot write it — `npx wrangler whoami` reports *not
-  authenticated* and there is no `CLOUDFLARE_API_TOKEN` in the environment. **Owner: `npx wrangler
-  login`, then** `npx wrangler r2 object put drink-quick-cal-apk/app-release.apk --file=<apk>`.
-- ⚠️ **Owner (Render):** `APP_LATEST_BUILD=5` and `APP_APK_SHA256=A17F40E1…07DD`
-  (`APP_LATEST_VERSION` stays `1.1.0`), otherwise `/api/app/release` still announces build 4 and
-  no install is told there is news.
+- ✅ **Both owner steps are done and verified (2026-12-01).** The shop-facing route
+  (`/app-release.apk` on the Worker) answers **200**, `Content-Length: 86922658`, and a full
+  download of it hashes to **`a17f40e150ec87923c69344d7b71c7943e2cac1b75ffa9f951e14a9c97d007dd`** —
+  the same bytes as the local build, so R2 is serving build 5 (the ladder's first rung answered,
+  no redirect to GitHub). `GET /api/app/release` answers `known:true`, `latestVersion:1.1.0`,
+  **`latestBuild:5`**, `sha256:a17f40e1…07dd`, `downloadUrl:<the Worker>`.
+- ⚠️ **Still stale: `APP_RELEASE_NOTES`** on Render carries build 1's sentence ("First signed
+  release. Faster order reading from a photo…"). The download page never shows notes, but the
+  **in-app update dialog does** — so a build-4 phone offered build 5 reads build 1's wording.
+  Owner: paste build 5's text (it is in the GitHub release body) into that variable.
 - **Why build 5 matters operationally:** the deployed backend now refuses a sale with no open shift
   (`409 SHIFT_REQUIRED`), and build 4 neither opens one for the cashier nor understands the
   refusal — it reports *"Order created successfully!"* for a sale the server never accepted. Until
@@ -406,7 +409,8 @@ _Updated: 2026-12-01_
   `latestBuild: 3` with the build-3 digest, so the page publishes the hash that matches the download
   and build-2 installs get the update notice. (Build 2 required two Render values by hand.)
 - ⚠️ Only `APP_RELEASE_NOTES` still carries build 1's wording ("First signed release…"). Cosmetic: the
-  page never shows notes — that text belongs to the in-app dialog.
+  page never shows notes — but the **in-app update dialog does**, so it stopped being cosmetic the
+  moment a newer build started being offered (see the 2026-12-01 note at the top of this file).
 - **Trap met again, solved again:** the digest download through the Worker takes minutes and is killed
   if another command takes the terminal — run it detached (`Start-Process curl.exe`) and poll, or the
   "download did not complete" is an artefact of the harness, not of the route.
