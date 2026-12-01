@@ -12,12 +12,15 @@ _Updated: 2026-12-01_
 - It carries the five reported fixes (manager sees/closes any shift · shift bound to the session ·
   invoice light theme · notifications cleared with the company). `wrangler.jsonc` points at
   build 6; `scripts/upload_release_asset.ps1` is now the reusable, credential-free upload step.
-- ⚠️ **Owner, two steps** (Wrangler is still not logged in on this machine):
-  1. overwrite **R2** `drink-quick-cal-apk/app-release.apk` with build 6 (dashboard upload works),
-  2. Render: **`APP_LATEST_BUILD=6`**, **`APP_APK_SHA256=2E200D13…7FF7`**, and finally
-     **`APP_RELEASE_NOTES`** — still build 1's text, and the in-app update dialog shows it.
-- Verify after those: `HEAD /app-release.apk` → `Content-Length: 86939042`, a full download hashes
-  to `2E200D13…7FF7`, and `GET /api/app/release` → `latestBuild: 6`.
+- ✅ **Verified live (2026-12-01).** R2 was overwritten: `HEAD /app-release.apk` answers **200**,
+  `Content-Length: 86939042`, and a full download of the **public route** hashes to
+  **`2e200d13546c011bc4af1682a1f3a61d73b340f5ef61a3752c49ad04a38f7ff7`** — build 6's own bytes.
+  `GET /api/app/release` answers `latestBuild: 6` with that same sha256, so builds 4 and 5 are
+  offered the upgrade and receive exactly the file that was tested.
+- ⚠️ **One item left: `APP_RELEASE_NOTES`** still carries build 1's sentence ("First signed
+  release. Faster order reading from a photo…"). No longer cosmetic: the **in-app update dialog
+  reads it**, so a shop offered build 6 sees build 1's wording. Owner: paste build 6's text (it is
+  in the GitHub release body).
 
 
 ## Five reported issues fixed (2026-12-01) ✅

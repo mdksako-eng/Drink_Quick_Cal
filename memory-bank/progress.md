@@ -508,9 +508,11 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
   never on a command line).
 - Carries the five reported fixes: manager shift powers, a shift bound to the session, the invoice
   light-theme fix, and notifications cleared with the company.
-- Owner steps left: **R2 overwrite** (dashboard — wrangler is not logged in here) and Render
-  **`APP_LATEST_BUILD=6`** + **`APP_APK_SHA256=2E200D13…7FF7`** + the long-overdue
-  **`APP_RELEASE_NOTES`**.
+- **Verified live (2026-12-01):** the public route serves build 6 — 200, `Content-Length`
+  86939042, and a full download hashes to `2e200d13…7ff7`; `/api/app/release` reports
+  `latestBuild: 6`. R2 and the Render build/hash are done.
+- **Only one item left:** `APP_RELEASE_NOTES` still holds build 1's wording, and the in-app update
+  dialog shows it.
 
 ## Not started
 
