@@ -27,6 +27,11 @@ class ApiConfig {
   // Admin Endpoints
   static const String adminUsers = '$apiBase/admin/users';
   static const String adminStats = '$apiBase/admin/stats';
+  // 🕒 Every company and the drawer granularity it runs on (admin only). Support fix for
+  // a shop that chose the wrong mode, without needing its manager's login.
+  static const String adminCompanies = '$apiBase/admin/companies';
+  static String adminCompanyShiftMode(dynamic id) =>
+      '$apiBase/admin/companies/$id/shift-mode';
   // Support reports filed from the app (bug reports / complaints) — admin only.
   static const String adminSupportReports = '$apiBase/admin/support-reports';
   static String adminSupportReport(dynamic reference) =>

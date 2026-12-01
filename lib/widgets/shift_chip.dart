@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/shift_provider.dart';
 import '../screens/shift_screen.dart';
 import '../theme/app_theme.dart';
@@ -104,10 +105,19 @@ class _ShiftChipState extends State<ShiftChip> {
     final open = provider.isOpen;
     final summary = provider.summary;
     final theme = Theme.of(context);
+    final myId = context.read<AuthProvider>().currentUser?.id ?? '';
+
+    // In shop mode the shift may be a colleague's: naming them is the honest label, and
+    // it stops a second cashier thinking the drawer is theirs alone.
+    final owner = shift?.staffName ?? '';
+    final someoneElse = open &&
+        owner.isNotEmpty &&
+        shift != null &&
+        '${shift.staffUserId}' != myId;
 
     final color = open ? Colors.green.shade700 : Colors.orange.shade800;
     final label = open
-        ? '${t('shiftStatusOpen')} · '
+        ? '${someoneElse ? owner : t('shiftStatusOpen')} · '
             '${ShiftHelper.durationLabel(shift?.openedAt)}'
             '${summary == null ? '' : ' · ${summary.expectedCash.formatted}'}'
         // The drawer is closed: say what that means for the next sale.

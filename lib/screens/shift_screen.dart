@@ -86,6 +86,16 @@ class _ShiftScreenState extends State<ShiftScreen> {
           children: [
             if (provider.offline) _offlineNote(),
             if (_rejected.isNotEmpty) _rejectedNote(),
+            // 🕒 The one question that prevents a wrong choice: a shop that pools two
+            // cash boxes into one shift can never have a correct cash-up. Asked only
+            // when the company has never opened a shift, and only of somebody who can
+            // change the setting.
+            if (!provider.isOpen &&
+                ShiftHelper.shouldAskShiftMode(
+                  shiftCount: provider.history.length,
+                  canManage: _canManageShifts(),
+                ))
+              _modeQuestionCard(),
             if (provider.isOpen)
               _openCard(provider, primary)
             else
@@ -133,6 +143,66 @@ class _ShiftScreenState extends State<ShiftScreen> {
           ),
         ]),
       );
+
+  /// The onboarding question. Two plain answers instead of the words "shop" and
+  /// "per staff", because the answer is about a cash box, not about software.
+  Widget _modeQuestionCard() => Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                t('shiftModeAskTitle'),
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _answerMode('shop'),
+                    child: Text(
+                      t('shiftModeAskShared'),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _answerMode('per_staff'),
+                    child: Text(
+                      t('shiftModeAskSeparate'),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Text(
+                t('shiftModeAskHint'),
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _answerMode(String mode) async {
+    final error = await SupabaseService.setShiftMode(mode);
+    if (!mounted) return;
+    if (error == null) {
+      Helpers.showToast(t('shiftModeChanged'));
+      await context.read<ShiftProvider>().load();
+      return;
+    }
+    Helpers.showToast(
+      t(error == 'locked' ? 'shiftModeLocked' : 'shiftModeFailed'),
+      isError: true,
+    );
+  }
 
   /// Sales the server would never accept (a validation error, a shift it could not
   /// resolve). They are kept in the outbox's `rejected` list, so the shop can see them

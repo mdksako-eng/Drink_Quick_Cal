@@ -11,6 +11,17 @@ import '../models/shift_model.dart';
 class ShiftHelper {
   ShiftHelper._();
 
+  /// Should the till ask the one question that decides how many drawers a shop keeps?
+  ///
+  /// Only when the company has never opened a shift at all and the person can change the
+  /// setting: asking later would change a shop that is already counting, and asking a
+  /// cashier would offer a lever they cannot pull.
+  static bool shouldAskShiftMode({
+    required int shiftCount,
+    required bool canManage,
+  }) =>
+      canManage && shiftCount == 0;
+
   /// i18n key for a shift mode (`shop` | `per_staff`).
   static String modeLabelKey(String mode) =>
       mode.trim().toLowerCase() == 'per_staff'

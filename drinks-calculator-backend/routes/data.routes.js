@@ -2333,19 +2333,12 @@ router.patch('/company/shift-mode', async (req, res) => {
     }
 
     // A typo must not silently become a mode, so the accepted words are listed instead
-    // of normalised from whatever arrived.
-    const raw = String(req.body.mode == null ? '' : req.body.mode)
-      .trim()
-      .toLowerCase()
-      .replace(/[\s-]+/g, '_');
-    const accepted = [
-      'shop', 'shop_wide', 'company', 'single',
-      'per_staff', 'per_user', 'staff', 'team',
-    ];
-    if (!accepted.includes(raw)) {
-      return res.status(400).json({ message: 'Unknown shift mode' });
+    // of normalised from whatever arrived (shared with the admin route).
+    const parsed = shiftScope.parseModeInput(req.body.mode);
+    if (!parsed.ok) {
+      return res.status(400).json({ message: parsed.reason });
     }
-    const mode = shiftScope.normaliseMode(raw);
+    const mode = parsed.mode;
 
     // A shift open right now would keep taking sales into a container the new mode no
     // longer looks for, so the switch waits for the cash-up.

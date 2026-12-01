@@ -48,6 +48,37 @@ function isManagerRole(role) {
 }
 
 /**
+ * Read a mode out of a REQUEST BODY.
+ *
+ * A word that is not a mode is REFUSED, never normalised: a typo must not quietly change
+ * how a shop holds its money. (`normaliseMode` is for values already in the database,
+ * where the worst case is a harmless default.)
+ *
+ * Shared by the shop's own switch (data.routes) and the platform admin's, so the two can
+ * never accept different vocabularies.
+ */
+function parseModeInput(value) {
+  const raw = String(value == null ? '' : value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const accepted = {
+    shop: SHOP_MODE,
+    shop_wide: SHOP_MODE,
+    company: SHOP_MODE,
+    single: SHOP_MODE,
+    per_staff: PER_STAFF_MODE,
+    per_user: PER_STAFF_MODE,
+    staff: PER_STAFF_MODE,
+    team: PER_STAFF_MODE,
+  };
+  if (!Object.prototype.hasOwnProperty.call(accepted, raw)) {
+    return { ok: false, reason: 'Unknown shift mode' };
+  }
+  return { ok: true, mode: accepted[raw] };
+}
+
+/**
  * May `requester` open the shift for `targetUserId`?
  *
  *   * their own — always;
@@ -125,6 +156,7 @@ module.exports = {
   SHIFT_MODES,
   SHIFT_REQUIRED,
   normaliseMode,
+  parseModeInput,
   isManagerRole,
   canOpenFor,
   openShiftProblem,

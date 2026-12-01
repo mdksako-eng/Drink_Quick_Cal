@@ -452,6 +452,17 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
 - Backend **58 suites / 777 tests** · Flutter **678** · analyze **0 errors** · i18n **1628/1628**.
 - **Shifts (Phases 1–4) are complete.** Next feature work starts a new task.
 
+## Shifts — the "do it all" pass: admin column, onboarding question, chip owner (2026-11-29)
+- `GET /api/admin/companies` + `PATCH /api/admin/companies/:id/shift-mode` (verifyAdmin) and a new
+  `admin_companies_screen.dart` — support can correct a shop's mode without its manager; same
+  guards (400 unknown, 409 while a shift is open) and audited as `shift_mode.admin_change`.
+- `shiftScope.parseModeInput` shared by the shop's switch and the admin's, so their vocabularies
+  cannot drift (3 tests).
+- The onboarding question on the shift screen ("How do you keep the cash?") asked once, of a
+  manager, only while the company has never opened a shift (`ShiftHelper.shouldAskShiftMode`).
+- The chip names whose drawer it is in `shop` mode ("Marie · 2h15 · …").
+- Backend **58 suites / 780 tests** · Flutter **679** · analyze **0 errors** · i18n **1636/1636**.
+
 ## Not started
 
 - **Phase 4 — Real-time IoT sensor integration (automated replenishment)** ⬜ needs

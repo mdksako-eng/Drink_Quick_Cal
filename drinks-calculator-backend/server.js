@@ -30,6 +30,9 @@ const twoFactor = require('./utils/twoFactor');
 const otpChallenges = twoFactor.createChallengeStore();
 const { safeEqual } = require('./utils/safeCompare');
 const auditLog = require('./utils/auditLog');
+// 🕒 How a company holds its drawers (`shop` = one for the company, `per_staff` = one
+// per person). Shared with the shop's own switch and the admin's.
+const shiftScope = require('./utils/shiftScope');
 // 🖼️ The vision prompt lives in utils/ so the rules that decide whether a photo is
 // understood are unit-tested (tests/ai_vision_prompt.test.js).
 const { buildVisionPrompt } = require('./utils/aiVisionPrompt');
@@ -96,7 +99,7 @@ console.log('🔌 Connecting to PostgreSQL (Supabase)...');
 // rule — is exactly when this matters. The 2026-11-13 security fix shipped without a
 // bump, so "is the fix live?" had to be answered by probing for a 429 rather than by
 // reading /health.
-const RELEASE = '2026-11-29-shifts-complete';
+const RELEASE = '2026-11-29-shifts-admin';
 const SERVER_STARTED_AT = new Date();
 // Used by the startup banner below. CamerPay is the only payment rail now — the
 // Notch Pay one was removed (see memory-bank/activeContext.md).
@@ -2753,6 +2756,80 @@ app.delete('/api/admin/users/:id', verifyAdmin, async (req, res) => {
 
 // The statuses a report can move through. 'new' is set on arrival.
 const SUPPORT_STATUSES = ['new', 'read', 'resolved'];
+
+// 🕒 SHIFT MODE (platform admin) — the granularity of a company's drawers:
+//   shop       one open shift for the whole company (the one-seller shop)
+//   per_staff  one per person (the team)
+// The shop's own manager sets this from the shift screen; this pair exists for SUPPORT,
+// so a shop that chose the wrong one is corrected without asking for their login. Every
+// change is audited with the platform as the actor, never as the company.
+app.get('/api/admin/companies', verifyAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT c.id, c.name, c.shift_mode,
+              (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) AS user_count
+         FROM companies c
+        ORDER BY c.name ASC
+        LIMIT 500`
+    );
+    res.json(result.rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      shift_mode: shiftScope.normaliseMode(row.shift_mode),
+      userCount: Number(row.user_count) || 0,
+    })));
+  } catch (error) {
+    console.error('GET /api/admin/companies error:', error.message);
+    res.status(500).json({ message: 'Failed to load companies' });
+  }
+});
+
+app.patch('/api/admin/companies/:id/shift-mode', verifyAdmin, async (req, res) => {
+  try {
+    const companyId = parseInt(req.params.id, 10);
+    if (!Number.isFinite(companyId) || companyId <= 0) {
+      return res.status(400).json({ message: 'Unknown company' });
+    }
+
+    const parsed = shiftScope.parseModeInput(req.body.mode);
+    if (!parsed.ok) return res.status(400).json({ message: parsed.reason });
+
+    const company = await pool.query(
+      'SELECT id, shift_mode FROM companies WHERE id = $1',
+      [companyId]
+    );
+    if (company.rows.length === 0) {
+      return res.status(404).json({ message: 'Company not found' });
+    }
+    const previous = shiftScope.normaliseMode(company.rows[0].shift_mode);
+
+    // Same guard as the shop's own switch: an open shift keeps taking sales into a
+    // container the new mode no longer looks for.
+    const open = await pool.query(
+      `SELECT id FROM shifts WHERE company_id = $1 AND status = 'open'`,
+      [companyId]
+    );
+    const problem = shiftScope.modeSwitchProblem({ openShiftCount: open.rows.length });
+    if (!problem.ok) return res.status(409).json({ message: problem.reason });
+
+    await pool.query(
+      'UPDATE companies SET shift_mode = $1 WHERE id = $2',
+      [parsed.mode, companyId]
+    );
+    await auditLog.record(pool, {
+      companyId,
+      actorId: null,
+      actorName: 'platform admin',
+      action: 'shift_mode.admin_change',
+      target: `company:${companyId}`,
+      detail: `${previous} -> ${parsed.mode}`,
+    });
+    res.json({ id: companyId, shift_mode: parsed.mode });
+  } catch (error) {
+    console.error('PATCH /api/admin/companies/:id/shift-mode error:', error.message);
+    res.status(500).json({ message: 'Failed to change the shift mode' });
+  }
+});
 
 app.get('/api/admin/support-reports', verifyAdmin, async (req, res) => {
   try {

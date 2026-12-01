@@ -15,6 +15,7 @@ import '../widgets/custom_drawer.dart';
 import '../widgets/drawer_menu_button.dart';
 import '../utils/drawer_navigation.dart';
 import '../theme/app_theme.dart';
+import 'admin_companies_screen.dart';
 
 class AdminPanel extends StatefulWidget {
   const AdminPanel({Key? key}) : super(key: key);
@@ -478,6 +479,15 @@ class _AdminPanelState extends State<AdminPanel> with SingleTickerProviderStateM
               MaterialPageRoute(
                 builder: (_) =>
                     AdminSupportReportsScreen(adminToken: _adminToken),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.store_outlined),
+            tooltip: t('adminCompaniesTitle'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => AdminCompaniesScreen(adminToken: _adminToken),
               ),
             ),
           ),

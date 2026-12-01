@@ -312,6 +312,23 @@ void main() {
       expect(ShiftHelper.visibleLanes(lanes), ['cash']);
     });
 
+    test('the mode question is asked once, of somebody who can answer it', () {
+      // A brand-new company is asked; a shop that already counts is not; a cashier is
+      // never offered a lever they cannot pull.
+      expect(
+        ShiftHelper.shouldAskShiftMode(shiftCount: 0, canManage: true),
+        isTrue,
+      );
+      expect(
+        ShiftHelper.shouldAskShiftMode(shiftCount: 0, canManage: false),
+        isFalse,
+      );
+      expect(
+        ShiftHelper.shouldAskShiftMode(shiftCount: 3, canManage: true),
+        isFalse,
+      );
+    });
+
     test('every lane has a label that exists in i18n', () {
       // t() falls back to the key, so a typo would print "shiftLaneMtn" on screen.
       for (final lane in ShiftHelper.laneOrder) {

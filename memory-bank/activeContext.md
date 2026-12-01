@@ -27,8 +27,20 @@ _Updated: 2026-11-29_
   - **A rejected-sales screen** (`screens/rejected_sales_screen.dart`) — the list the shift card
     summarises, with one tap to send it to the manager. What to DO with a refused sale (re-enter
     it by hand, write it off) is a human decision the app deliberately does not invent.
-- Gates: backend **58 suites / 777 tests** · Flutter **678** · `flutter analyze lib`
-  **0 errors (496)** · i18n **EN=1628 FR=1628**. **The shift programme (Phases 1–4) is complete.**
+  - **Admin column (support)** — `GET /api/admin/companies` (id · name · users · mode) and
+    `PATCH /api/admin/companies/:id/shift-mode`, both behind `verifyAdmin`, surfaced by a new
+    `screens/admin_companies_screen.dart` from the admin panel's AppBar. Same guards as the shop's
+    own switch (unknown word **400**, **409 while a shift is open**), audited as
+    `shift_mode.admin_change` with the platform as the actor. `shiftScope.parseModeInput` is shared
+    by both routes now, so the two cannot accept different vocabularies.
+  - **The onboarding question** — on the shift screen, a company that has never opened a shift and
+    a manager see *"How do you keep the cash? · one shared box / each their own"*, which sets the
+    mode. `ShiftHelper.shouldAskShiftMode` is pure and tested; the card disappears after the first
+    shift.
+  - **The chip names the drawer** — in `shop` mode on a second device it reads *"Marie · 2h15 · …"*
+    instead of *"Open"*, so a colleague's shift is never mistaken for one's own.
+- Gates: backend **58 suites / 780 tests** · Flutter **679** · `flutter analyze lib`
+  **0 errors (496)** · i18n **EN=1636 FR=1636**. **The shift programme (Phases 1–4) is complete.**
 
 ## Shifts, Phase 3 — the till keeps selling with no network (2026-11-29) ✅
 - **The gap that mattered:** `saveOrder` was called once and never retried, so a cash sale

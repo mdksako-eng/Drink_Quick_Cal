@@ -28,6 +28,34 @@ describe('normaliseMode', () => {
   });
 });
 
+describe('parseModeInput', () => {
+  test('reads the accepted words, in both vocabularies', () => {
+    expect(shiftScope.parseModeInput('shop')).toEqual({ ok: true, mode: 'shop' });
+    expect(shiftScope.parseModeInput('Shop')).toEqual({ ok: true, mode: 'shop' });
+    expect(shiftScope.parseModeInput('per-staff')).toEqual({ ok: true, mode: 'per_staff' });
+    expect(shiftScope.parseModeInput(' Per Staff ')).toEqual({ ok: true, mode: 'per_staff' });
+    expect(shiftScope.parseModeInput('team')).toEqual({ ok: true, mode: 'per_staff' });
+  });
+
+  test('a word that is not a mode is REFUSED, never normalised', () => {
+    // A typo must not quietly change how a shop holds its money.
+    expect(shiftScope.parseModeInput('per_shift').ok).toBe(false);
+    expect(shiftScope.parseModeInput('none').ok).toBe(false);
+    expect(shiftScope.parseModeInput('').ok).toBe(false);
+    expect(shiftScope.parseModeInput(null).ok).toBe(false);
+    expect(shiftScope.parseModeInput(undefined).ok).toBe(false);
+    expect(shiftScope.parseModeInput({ mode: 'shop' }).ok).toBe(false);
+  });
+
+  test('the two routes that use it cannot disagree', () => {
+    // The shop's switch and the platform admin's both call this function; if a word is
+    // accepted here, it is accepted by both — which is the point of sharing it.
+    expect(shiftScope.parseModeInput('company').mode).toBe(shiftScope.SHOP_MODE);
+    expect(shiftScope.parseModeInput('user').ok).toBe(false);
+    expect(shiftScope.parseModeInput('per_user').mode).toBe(shiftScope.PER_STAFF_MODE);
+  });
+});
+
 describe('canOpenFor', () => {
   const staff = { id: 4, role: 'Staff' };
   const manager = { id: 9, role: 'Manager' };

@@ -439,6 +439,16 @@ const Map<String, String> _en = {
   'shiftOtherOpenHint':
       "another person's shift is still open here. Close it (and count the cash) "
       'before opening yours.',
+  'adminCompaniesTitle': 'Companies & shift mode',
+  'adminCompaniesUsers': 'Users',
+  'adminCompaniesEmpty': 'No company yet.',
+  'adminCompaniesFailed': 'Could not load the companies.',
+  'shiftModeAskTitle': 'How do you keep the cash?',
+  'shiftModeAskShared': 'One shared cash box',
+  'shiftModeAskSeparate': 'Each cashier keeps their own',
+  'shiftModeAskHint':
+      'This decides who has a drawer to count. You can change it later, once no shift '
+      'is open.',
   'shiftNoShift': 'No shift is open',
   'shiftNoShiftHint':
       'Open a shift with the cash in the drawer to start your cash-up.',
@@ -2122,6 +2132,16 @@ const Map<String, String> _fr = {
   'shiftOtherOpenHint':
       "le service d'une autre personne est encore ouvert ici. Fermez-le (et comptez "
       "l'argent) avant d'ouvrir le vôtre.",
+  'adminCompaniesTitle': 'Entreprises et mode de service',
+  'adminCompaniesUsers': 'Utilisateurs',
+  'adminCompaniesEmpty': 'Aucune entreprise pour le moment.',
+  'adminCompaniesFailed': 'Impossible de charger les entreprises.',
+  'shiftModeAskTitle': "Comment gardez-vous l'argent ?",
+  'shiftModeAskShared': 'Une seule caisse commune',
+  'shiftModeAskSeparate': 'Chaque caissier a la sienne',
+  'shiftModeAskHint':
+      "Cela décide qui a une caisse à compter. Vous pouvez le changer plus tard, une "
+      "fois qu'aucun service n'est ouvert.",
   'shiftNoShift': 'Aucun service ouvert',
   'shiftNoShiftHint':
       'Ouvrez un service avec le fond de caisse pour commencer.',
