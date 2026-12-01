@@ -500,6 +500,18 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
 - Flutter **681** · analyze **0 errors** · i18n **1637/1637** · backend untouched. Needs **build 6**
   for shops.
 
+## Build 6 released (2026-12-01)
+- **versionCode 6 / 1.1.0**, 86 939 042 bytes, signed with the build-4 key (in-place upgrade from 4
+  and 5). SHA-256 `2E200D13…7FF7` **proven** by GitHub's asset digest.
+- Release **`v1.1.0-build6`** (id 465246004) pinned to `be33d4a`; `wrangler.jsonc` points at it and
+  `scripts/upload_release_asset.ps1` is the reusable upload (token read from the credential store,
+  never on a command line).
+- Carries the five reported fixes: manager shift powers, a shift bound to the session, the invoice
+  light-theme fix, and notifications cleared with the company.
+- Owner steps left: **R2 overwrite** (dashboard — wrangler is not logged in here) and Render
+  **`APP_LATEST_BUILD=6`** + **`APP_APK_SHA256=2E200D13…7FF7`** + the long-overdue
+  **`APP_RELEASE_NOTES`**.
+
 ## Not started
 
 - **Phase 4 — Real-time IoT sensor integration (automated replenishment)** ⬜ needs

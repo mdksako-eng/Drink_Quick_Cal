@@ -92,6 +92,16 @@ another user or another company never inherits it; the invoice renders in the li
 (a getter recursion used to overflow those boxes); and notifications are cleared when the company
 changes.
 
+**Uploading the asset without a new credential:** `scripts/upload_release_asset.ps1 -ReleaseId <id>`
+reads the token Git Credential Manager already holds for `github.com`, inside the script (it never
+appears on a command line), and posts the APK to the release. Then confirm the bytes through the
+API: `GET /repos/{owner}/{repo}/releases/{id}/assets` returns a `digest`, which must equal the local
+hash.
+
+⚠️ **R2 first.** The Worker's ladder tries R2 before the release, so overwrite
+`drink-quick-cal-apk/app-release.apk` **before** pointing `APP_LATEST_BUILD` at the new build. When
+`wrangler` is not logged in on the machine, the dashboard's R2 object upload does the same job.
+
 ---
 
 ## Every release

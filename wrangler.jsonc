@@ -59,9 +59,9 @@
   // Changing the tag is the one edit a release needs. Nothing here is a secret except APK_TOKEN.
   "vars": {
     "APK_REPO": "mdksako-eng/Drink_Quick_Cal",
-    "APK_RELEASE_TAG": "v1.1.0-build5",
+    "APK_RELEASE_TAG": "v1.1.0-build6",
     // Kept as the last rung of the ladder: reached only if R2 and the authenticated asset both fail,
     // and only reachable at all while the file sits somewhere publicly readable.
-    "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build5/app-release.apk"
+    "APK_UPSTREAM": "https://github.com/mdksako-eng/Drink_Quick_Cal/releases/download/v1.1.0-build6/app-release.apk"
   }
 }

@@ -2,6 +2,24 @@
 
 _Updated: 2026-12-01_
 
+## Build 6 is built, signed and published as a release (2026-12-01) 🟡
+- **versionCode 6 / 1.1.0**, **86 939 042 bytes**, signed with the build-4 key
+  (`c911a03d…356a49c5f`) → upgrades builds 4 and 5 in place. `flutter build apk --release`
+  finished in 383 s with exit 0.
+- **SHA-256 `2E200D13546C011BC4AF1682A1F3A61D73B340F5EF61A3752C49AD04A38F7FF7`**, and it is
+  *proven*: GitHub's digest of the uploaded asset is `sha256:2e200d13…7ff7`, matched against the
+  local file. Release **`v1.1.0-build6`** (id 465246004) pinned to `be33d4a`.
+- It carries the five reported fixes (manager sees/closes any shift · shift bound to the session ·
+  invoice light theme · notifications cleared with the company). `wrangler.jsonc` points at
+  build 6; `scripts/upload_release_asset.ps1` is now the reusable, credential-free upload step.
+- ⚠️ **Owner, two steps** (Wrangler is still not logged in on this machine):
+  1. overwrite **R2** `drink-quick-cal-apk/app-release.apk` with build 6 (dashboard upload works),
+  2. Render: **`APP_LATEST_BUILD=6`**, **`APP_APK_SHA256=2E200D13…7FF7`**, and finally
+     **`APP_RELEASE_NOTES`** — still build 1's text, and the in-app update dialog shows it.
+- Verify after those: `HEAD /app-release.apk` → `Content-Length: 86939042`, a full download hashes
+  to `2E200D13…7FF7`, and `GET /api/app/release` → `latestBuild: 6`.
+
+
 ## Five reported issues fixed (2026-12-01) ✅
 - **A manager can see and close every ongoing shift.** The shift screen lists *Other open
   shifts* (name, time, duration) for a manager/administrator/owner; tapping one shows its live
