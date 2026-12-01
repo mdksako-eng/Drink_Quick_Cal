@@ -1,6 +1,34 @@
 # Active context
 
-_Updated: 2026-11-29_
+_Updated: 2026-12-01_
+
+## Build 5 is built, signed and published as a release — R2 is still the blocker (2026-12-01) 🟡
+- **`flutter build apk --release` succeeded** (518 s, `build/` had been deleted so it was a full
+  rebuild): `versionCode 5`, `versionName 1.1.0` (`aapt2 dump badging`), **86 922 658 bytes**,
+  `apksigner` cert **`c911a03d…356a49c5f`** — the same key as build 4, so it upgrades in place
+  (only builds ≤ 3 need an uninstall).
+- **SHA-256 `A17F40E150EC87923C69344D7B71C7943E2CAC1B75FFA9F951E14A9C97D007DD`**, and it is
+  *proven*: GitHub's own digest of the uploaded asset is `sha256:a17f40e1…07dd`, matched against
+  the local file.
+- **Published** as tag **`v1.1.0-build5`** (release id 464394544), pinned to `32a6810` (the version
+  bump), asset `app-release.apk`. The upload used the credential Git Credential Manager already
+  holds for `github.com` — no new secret. `wrangler.jsonc` now points `APK_RELEASE_TAG` /
+  `APK_UPSTREAM` at build 5.
+- ⚠️ **Shops still receive build 4.** The Worker's ladder tries **R2 first** and the bucket still
+  holds the previous build, and this machine cannot write it — `npx wrangler whoami` reports *not
+  authenticated* and there is no `CLOUDFLARE_API_TOKEN` in the environment. **Owner: `npx wrangler
+  login`, then** `npx wrangler r2 object put drink-quick-cal-apk/app-release.apk --file=<apk>`.
+- ⚠️ **Owner (Render):** `APP_LATEST_BUILD=5` and `APP_APK_SHA256=A17F40E1…07DD`
+  (`APP_LATEST_VERSION` stays `1.1.0`), otherwise `/api/app/release` still announces build 4 and
+  no install is told there is news.
+- **Why build 5 matters operationally:** the deployed backend now refuses a sale with no open shift
+  (`409 SHIFT_REQUIRED`), and build 4 neither opens one for the cashier nor understands the
+  refusal — it reports *"Order created successfully!"* for a sale the server never accepted. Until
+  build 5 reaches the phones, shops must **open a shift first** (Shift screen) on build 4.
+- Gate note: one line of `android/key.properties` (the keystore password) was printed by a terminal
+  read during this task; it stayed on this machine, was never committed (that file is git-ignored),
+  and is not repeated anywhere. Rotate the keystore password if the transcript is considered
+  sensitive.
 
 ## Shifts, Phase 4 — the till tells you where the drawer stands (2026-11-29) ✅ complete
 - **A chip on the calculator** (`lib/widgets/shift_chip.dart`): open → *"Open · 2h15 · 98 000"*

@@ -78,6 +78,14 @@ recorded here so a future build can be checked against it. The key itself never 
 
 A build whose digest is not `c911a03d…` came from a different key and will not install over build 4.
 
+**Build 5** (`v1.1.0-build5`, versionCode 5, 86 922 658 bytes) is signed with the same key as
+build 4, so it upgrades in place. SHA-256
+`A17F40E150EC87923C69344D7B71C7943E2CAC1B75FFA9F951E14A9C97D007DD` — confirmed by GitHub's
+server-side digest of the uploaded asset, not only by a local hash. ⚠️ It is **not on the shop's
+download route yet**: R2 is the ladder's first rung and still holds build 4, so overwrite
+`drink-quick-cal-apk/app-release.apk` (needs `wrangler login`), then set `APP_LATEST_BUILD=5` and
+`APP_APK_SHA256=A17F40E1…07DD` on Render.
+
 ---
 
 ## Every release

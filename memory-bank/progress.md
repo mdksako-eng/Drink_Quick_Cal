@@ -463,6 +463,18 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
 - The chip names whose drawer it is in `shop` mode ("Marie · 2h15 · …").
 - Backend **58 suites / 780 tests** · Flutter **679** · analyze **0 errors** · i18n **1636/1636**.
 
+## Build 5 published as a release (2026-12-01)
+- `flutter build apk --release`: **versionCode 5 / 1.1.0**, 86 922 658 bytes, cert `c911a03d…`
+  (same key as build 4 → upgrades in place), SHA-256 `A17F40E1…07DD` **proven** by GitHub's own
+  digest of the uploaded asset.
+- Tag **`v1.1.0-build5`** (release 464394544) pinned to `32a6810`; `wrangler.jsonc` now points
+  `APK_RELEASE_TAG` / `APK_UPSTREAM` at it.
+- ⚠️ Owner still needed: overwrite the R2 object (this machine is not authenticated to Cloudflare —
+  `npx wrangler login` first) and set `APP_LATEST_BUILD=5` + `APP_APK_SHA256=A17F40E1…07DD` on
+  Render. Until R2 is overwritten the ladder still serves build 4.
+- Until build 5 reaches the phones, build-4 shops must **open a shift first**: the deployed backend
+  refuses a sale with no shift, and build 4 reports that refusal as a success.
+
 ## Not started
 
 - **Phase 4 — Real-time IoT sensor integration (automated replenishment)** ⬜ needs
