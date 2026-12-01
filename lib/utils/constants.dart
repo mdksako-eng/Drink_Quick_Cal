@@ -12,7 +12,7 @@ class AppConstants {
   /// Unlike [appVersion] it must be bumped for a rebuild that ships no new version,
   /// which is what lets a phone tell two builds of `1.1.0` apart (the update notice
   /// compares it as a tie-break). `test/app_info_test.dart` checks it too.
-  static const int appBuild = 4;
+  static const int appBuild = 5;
 
   // Empty arrays - no built-in drinks
   static const List<Drink> beers = [];
