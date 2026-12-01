@@ -254,6 +254,32 @@ void main() {
     });
   });
 
+  group('other open shifts (manager view)', () {
+    test('lists every open shift that is not the one being sold into', () {
+      final history = [
+        Shift(id: 3, status: 'open', staffName: 'Marie'),
+        Shift(id: 2, status: 'open', staffName: 'Awa'),
+        Shift(id: 1, status: 'closed', staffName: 'Marie'),
+      ];
+      expect(
+        ShiftHelper.otherOpenShifts(history, 3).map((s) => s.id).toList(),
+        [2],
+      );
+    });
+
+    test('with no shift of my own, every open shift is somebody else\'s', () {
+      final history = [
+        Shift(id: 3, status: 'open'),
+        Shift(id: 1, status: 'closed'),
+      ];
+      expect(
+        ShiftHelper.otherOpenShifts(history, null).map((s) => s.id).toList(),
+        [3],
+      );
+      expect(ShiftHelper.otherOpenShifts(const [], null), isEmpty);
+    });
+  });
+
   group('opening a shift', () {
     test('the float is suggested from the last cash-up', () {
       // What is physically in the drawer this morning is what was counted last night.

@@ -2,6 +2,32 @@
 
 _Updated: 2026-12-01_
 
+## Five reported issues fixed (2026-12-01) ✅
+- **A manager can see and close every ongoing shift.** The shift screen lists *Other open
+  shifts* (name, time, duration) for a manager/administrator/owner; tapping one shows its live
+  numbers and a counted-cash field, then closes it. The server already allowed it
+  (`canCloseShift`) — the screen had no way to reach them. `ShiftProvider.otherOpenShifts` /
+  `summaryFor` / `closeOtherShift`, with the pure filter in `ShiftHelper.otherOpenShifts` (tested).
+- **A shift no longer follows the wrong person — or the wrong company.** `ShiftProvider` is
+  app-lifetime, so after a logout the previous user's per-staff drawer (or the previous company's
+  shop shift) stayed on screen until the shift screen happened to reload. New
+  `widgets/shift_session_binder.dart`, mounted above the Navigator beside `PlanSessionBinder`,
+  resets the drawer on any session change (company + user) and loads the new session's own.
+- **The device cache of the open shift is company-scoped** (`OfflineSaleQueue` writes
+  `company_id`; a mismatch is ignored but kept, so switching back still works).
+- **Invoice in the white theme:** `backgroundColor` → `_infoCardColor` → `backgroundColor` was a
+  **mutual recursion that only terminated in dark mode** — in light mode it recursed until those
+  boxes died (the "some things are not showing" report). Replaced by `_lightInfoCardColor`
+  (`0xFFF5F9FF`). The customer block's bright-cyan text on a pale card now uses
+  `textPrimary`/`textSecondary`.
+- **Notifications are cleared when the company changes:** `SessionDataCleaner.clearCompanyData()`
+  now calls `NotificationService().clearAll()` (list + persisted copy), so the next company on the
+  device cannot read the previous shop's orders and stock.
+- Gates: Flutter **681 tests** · `flutter analyze lib` **0 errors (496)** · i18n **EN=1637 FR=1637**
+  · backend untouched (still 58 suites / 780 tests). No APK yet: these are app-side, so they need
+  **build 6** to reach shops.
+
+
 ## Build 5 is built, signed and LIVE on the shop route (2026-12-01) ✅
 - **`flutter build apk --release` succeeded** (518 s, `build/` had been deleted so it was a full
   rebuild): `versionCode 5`, `versionName 1.1.0` (`aapt2 dump badging`), **86 922 658 bytes**,

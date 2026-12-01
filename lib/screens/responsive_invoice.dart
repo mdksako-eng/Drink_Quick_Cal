@@ -60,8 +60,14 @@ class _ResponsiveInvoiceState extends State<ResponsiveInvoice> {
   static const Color successColor = Color(0xFF4CAF50);
   static const Color warningColor = Color(0xFFFF9800);
   static const Color errorColor = Color(0xFFF44336);
-  /// Light-mode card tint. It used to be a `static const` near-white, which made
-  /// the white `textPrimary` invisible on it in dark mode — now theme-aware.
+  /// The near-white tint of the two info boxes in LIGHT mode.
+  ///
+  /// ⚠️ This used to be `Color get backgroundColor => _infoCardColor;` while
+  /// `_infoCardColor`'s light branch was `backgroundColor` — a mutual recursion that
+  /// only terminated in DARK mode. In light mode it recursed until the build of those
+  /// boxes died (StackOverflowError), which is why parts of the invoice disappeared
+  /// in the white theme.
+  static const Color _lightInfoCardColor = Color(0xFFF5F9FF);
   Color get backgroundColor => _infoCardColor;
 
   /// Theme-aware text colours: the invoice must follow the app's theme (and stay
@@ -85,7 +91,7 @@ class _ResponsiveInvoiceState extends State<ResponsiveInvoice> {
   /// translucent tint of the primary colour instead.
   bool get _isDark => Theme.of(context).brightness == Brightness.dark;
   Color get _infoCardColor =>
-      _isDark ? primaryColor.withValues(alpha: 0.10) : backgroundColor;
+      _isDark ? primaryColor.withValues(alpha: 0.10) : _lightInfoCardColor;
   Color get _summaryBoxColor =>
       _isDark ? primaryColor.withValues(alpha: AppAlpha.medium) : lightBlueBg;
   static const Color purpleButtonColor = Color(0xFF764BA2);
@@ -447,7 +453,7 @@ class _ResponsiveInvoiceState extends State<ResponsiveInvoice> {
         Divider(color: primaryColor.withValues(alpha: AppAlpha.strong)), const SizedBox(height: 12),
         _summaryRow(widget.balance >= 0 ? t('inv_changeDue') : t('inv_balanceDue'), _formatCurrency(widget.balance.abs()), true, widget.balance >= 0 ? successColor : errorColor),
       ])),
-      if (_consumerName.isNotEmpty) ...[const SizedBox(height: 20), Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: secondaryColor.withValues(alpha: AppAlpha.subtle), borderRadius: AppRadius.mediumAll, border: Border.all(color: secondaryColor)), child: Row(children: [Container(padding: const EdgeInsets.all(8), decoration: const BoxDecoration(color: secondaryColor, shape: BoxShape.circle), child: const Icon(Icons.person, color: Colors.white, size: 20)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t('inv_customer'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: secondaryColor)), Text(_consumerName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: secondaryColor))])), if (!widget.isPreview) IconButton(icon: const Icon(Icons.edit, color: secondaryColor), onPressed: () => _showConsumerNameDialog(context, forPrint: false))]))],
+      if (_consumerName.isNotEmpty) ...[const SizedBox(height: 20), Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: secondaryColor.withValues(alpha: AppAlpha.subtle), borderRadius: AppRadius.mediumAll, border: Border.all(color: secondaryColor)), child: Row(children: [Container(padding: const EdgeInsets.all(8), decoration: const BoxDecoration(color: secondaryColor, shape: BoxShape.circle), child: const Icon(Icons.person, color: Colors.white, size: 20)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t('inv_customer'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: textSecondary)), Text(_consumerName, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: textPrimary))])), if (!widget.isPreview) IconButton(icon: Icon(Icons.edit, color: textSecondary), onPressed: () => _showConsumerNameDialog(context, forPrint: false))]))],
       const SizedBox(height: 24),
             Center(child: Column(children: [Text(t('inv_thankYou'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textPrimary)), SizedBox(height: 8), Text(_companyPhone.isNotEmpty ? '${t('inv_inquiries')}: $_companyPhone' : '${t('inv_contact')}: $_companyName', style: TextStyle(fontSize: 13, color: textSecondary)), SizedBox(height: 4), Text(t('inv_termsConditions'), style: TextStyle(fontSize: 11, color: textSecondary))])),
     ]));

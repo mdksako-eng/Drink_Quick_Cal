@@ -82,13 +82,20 @@ class OfflineSaleQueue {
 
   /// Keep the open shift on the device: a cold start with no network still knows which
   /// drawer the next sale belongs to.
+  ///
+  /// 🏢 The cache is per DEVICE, so it records WHOSE company it belongs to: after a
+  /// company switch the previous shop's drawer must not be read as this one's.
   static Future<void> cacheCurrentShift(Map<String, dynamic>? row) async {
     final prefs = await SharedPreferences.getInstance();
     if (row == null) {
       await prefs.remove(currentShiftKey);
       return;
     }
-    await prefs.setString(currentShiftKey, jsonEncode(row));
+    final withCompany = {
+      ...row,
+      'company_id': row['company_id'] ?? SupabaseService.currentCompanyId,
+    };
+    await prefs.setString(currentShiftKey, jsonEncode(withCompany));
   }
 
   static Future<Map<String, dynamic>?> cachedCurrentShift() async {
@@ -97,7 +104,16 @@ class OfflineSaleQueue {
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw);
-      return decoded is Map<String, dynamic> ? decoded : null;
+      if (decoded is! Map<String, dynamic>) return null;
+      // Another company's drawer: kept (that company may sign in again), never used here.
+      final cachedCompany = decoded['company_id'];
+      final currentCompany = SupabaseService.currentCompanyId;
+      if (cachedCompany != null &&
+          currentCompany != null &&
+          cachedCompany.toString() != currentCompany.toString()) {
+        return null;
+      }
+      return decoded;
     } catch (_) {
       return null;
     }

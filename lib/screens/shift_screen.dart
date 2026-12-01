@@ -100,6 +100,12 @@ class _ShiftScreenState extends State<ShiftScreen> {
               _openCard(provider, primary)
             else
               _closedState(provider, primary),
+            // 🕒 Other drawers still open on this shop: a manager sees them and may close
+            // any of them (the backend already allowed it — the screen had no way to).
+            if (_canManageShifts() && provider.otherOpenShifts.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _otherShiftsSection(provider),
+            ],
             const SizedBox(height: 20),
             Text(
               t('shiftHistory'),
@@ -823,6 +829,113 @@ class _ShiftScreenState extends State<ShiftScreen> {
           ),
         ),
       );
+
+  /// Other open drawers on this shop, for a manager: the numbers before closing one.
+  Widget _otherShiftsSection(ShiftProvider provider) {
+    final shifts = provider.otherOpenShifts;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t('shiftOthersTitle'),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        for (final shift in shifts)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.point_of_sale, size: 20),
+              title: Text(
+                shift.staffName.isEmpty ? t('shiftTitle') : shift.staffName,
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_time(shift.openedAt)} · '
+                '${ShiftHelper.durationLabel(shift.openedAt)}',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () => _closeOtherShift(provider, shift),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Close somebody else's drawer: show its live numbers, count the cash, then close.
+  /// The server re-checks the permission (a cashier may only close their own).
+  Future<void> _closeOtherShift(ShiftProvider provider, Shift shift) async {
+    final summary = await provider.summaryFor(shift.id);
+    if (!mounted) return;
+
+    final countedController = TextEditingController(
+      text: summary == null ? '' : summary.expectedCash.toStringAsFixed(0),
+    );
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          '${t('shiftClose')} · '
+          '${shift.staffName.isEmpty ? t('shiftTitle') : shift.staffName}',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (summary != null) ...[
+              _row(t('shiftSales'), summary.sales.formatted),
+              _row(t('shiftExpectedCash'), summary.expectedCash.formatted),
+              const Divider(),
+            ],
+            TextField(
+              controller: countedController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: t('shiftCounted'),
+                helperText: t('shiftCountHint'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(t('cancel')),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t('shiftClose')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final counted = double.tryParse(countedController.text.trim());
+    if (!ShiftHelper.isValidAmount(counted)) {
+      Helpers.showToast(t('shiftCloseFailed'), isError: true);
+      return;
+    }
+
+    final frozen =
+        await provider.closeOtherShift(shift.id, cashCounted: counted!);
+    if (!mounted) return;
+    if (frozen == null) {
+      Helpers.showToast(
+        t(provider.closeBlockerKey ?? 'shiftCloseFailed'),
+        isError: true,
+      );
+      return;
+    }
+    Helpers.showToast(t('shiftClosed'));
+    _showZReport(frozen);
+  }
 
   Widget _historyTile(Shift shift) {
     final variance = shift.variance;

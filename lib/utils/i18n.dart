@@ -439,6 +439,7 @@ const Map<String, String> _en = {
   'shiftOtherOpenHint':
       "another person's shift is still open here. Close it (and count the cash) "
       'before opening yours.',
+  'shiftOthersTitle': 'Other open shifts',
   'adminCompaniesTitle': 'Companies & shift mode',
   'adminCompaniesUsers': 'Users',
   'adminCompaniesEmpty': 'No company yet.',
@@ -2132,6 +2133,7 @@ const Map<String, String> _fr = {
   'shiftOtherOpenHint':
       "le service d'une autre personne est encore ouvert ici. Fermez-le (et comptez "
       "l'argent) avant d'ouvrir le vôtre.",
+  'shiftOthersTitle': 'Autres services ouverts',
   'adminCompaniesTitle': 'Entreprises et mode de service',
   'adminCompaniesUsers': 'Utilisateurs',
   'adminCompaniesEmpty': 'Aucune entreprise pour le moment.',

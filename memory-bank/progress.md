@@ -487,6 +487,19 @@ Mirrors `ROADMAP.md`, which is authoritative. Keep this short.
   harness that proves the backend.
 - Gates after the change: backend **780/780**, `node --check server.js` clean.
 
+## Five reported issues fixed (2026-12-01)
+- Manager sees **Other open shifts** on the shift screen and can close any of them (live numbers +
+  counted cash); the server already allowed it, the screen did not reach it.
+- `ShiftSessionBinder` (above the Navigator) resets the drawer per session — another user or
+  another COMPANY no longer inherits the previous shift until the screen reloads. The offline
+  shift cache also records `company_id`.
+- Invoice light theme: a mutual getter recursion (`backgroundColor` ↔ `_infoCardColor`) overflowed
+  the build in light mode; fixed with `_lightInfoCardColor`. Cyan-on-pale customer block now uses
+  the theme's text colours.
+- `SessionDataCleaner.clearCompanyData()` clears the notification list with the company.
+- Flutter **681** · analyze **0 errors** · i18n **1637/1637** · backend untouched. Needs **build 6**
+  for shops.
+
 ## Not started
 
 - **Phase 4 — Real-time IoT sensor integration (automated replenishment)** ⬜ needs

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../models/shift_model.dart';
 import '../services/offline_sale_queue.dart';
 import '../services/supabase_service.dart';
+import '../utils/shift_helper.dart';
 
 /// The till session of this device: the shift that is open, its live Z-report
 /// and the past shifts.
@@ -64,6 +65,69 @@ class ShiftProvider extends ChangeNotifier {
   String? get currentRef {
     final ref = _current?.clientRef ?? '';
     return ref.isEmpty ? null : ref;
+  }
+
+  /// Open shifts that are NOT the drawer this person is selling into.
+  ///
+  /// A manager sees every ongoing shift of the shop here — and may close any of them,
+  /// which the backend already allows (`canCloseShift`); until now the screen had no way
+  /// to show or reach them. A cashier sees nothing: in per-staff mode their own shift is
+  /// [current], and in shop mode there is only one shift for everybody.
+  List<Shift> get otherOpenShifts =>
+      ShiftHelper.otherOpenShifts(_history, _current?.id);
+
+  /// The live numbers of ANY shift of this company — what a manager reads before
+  /// closing somebody else's drawer.
+  Future<ShiftSummary?> summaryFor(int shiftId) => refreshSummary(shiftId);
+
+  /// Closes a shift that is not [current].
+  ///
+  /// The same cash-up guard as [close]: sales still waiting in this phone's outbox would
+  /// be left out of the frozen report, so the close is refused until they land.
+  Future<ShiftSummary?> closeOtherShift(
+    int shiftId, {
+    required double cashCounted,
+    double? cashPayouts,
+    String? notes,
+  }) async {
+    _closeBlockerKey = null;
+    if (await OfflineSaleQueue.pendingOrderCount() > 0) {
+      _closeBlockerKey = 'shiftPendingSales';
+      notifyListeners();
+      return null;
+    }
+
+    final result = await SupabaseService.closeShift(
+      shiftId,
+      cashCounted: cashCounted,
+      cashPayouts: cashPayouts,
+      notes: notes,
+    );
+    if (result == null) return null;
+
+    final summaryRow = result['summary'];
+    final frozen = summaryRow is Map
+        ? ShiftSummary.fromJson(Map<String, dynamic>.from(summaryRow))
+        : null;
+
+    await load();
+    return frozen;
+  }
+
+  /// Forget the drawer of the session that just ended — a logout, another user, or
+  /// another COMPANY on the same device.
+  ///
+  /// THE BUG THIS EXISTS FOR: the provider is app-lifetime, so after a sign-out the
+  /// previous person's per-staff shift (or the previous company's shop shift) kept
+  /// showing on the till until the shift screen happened to reload it. The plan provider
+  /// already follows the session the same way.
+  void reset() {
+    if (_current == null && _history.isEmpty && _summary == null) return;
+    _current = null;
+    _summary = null;
+    _history = const [];
+    _closeBlockerKey = null;
+    notifyListeners();
   }
 
   /// Loads the current shift + history, then the live Z-report of the shift.

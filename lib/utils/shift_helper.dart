@@ -11,6 +11,13 @@ import '../models/shift_model.dart';
 class ShiftHelper {
   ShiftHelper._();
 
+  /// The open shifts that are not [currentId] — somebody else's drawer on this shop.
+  ///
+  /// With no shift of your own, every open shift is somebody else's; in shop mode the
+  /// company's single shift IS yours, so the list is empty.
+  static List<Shift> otherOpenShifts(List<Shift> history, int? currentId) =>
+      history.where((shift) => shift.isOpen && shift.id != currentId).toList();
+
   /// Should the till ask the one question that decides how many drawers a shop keeps?
   ///
   /// Only when the company has never opened a shift at all and the person can change the

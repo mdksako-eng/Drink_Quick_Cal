@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'company_branding_service.dart';
+import 'notification_service.dart';
 import 'secure_storage_service.dart';
 
 class SessionDataCleaner {
@@ -51,6 +52,11 @@ class SessionDataCleaner {
       final id = companyId ?? await _lastCompanyId();
 
       await CompanyBrandingService.clearLocal(companyId: id);
+
+      // 🔔 Notifications name this company's orders, stock and money, and they are stored
+      // on the DEVICE. Whoever signs in next — a customer, or another company's staff —
+      // must not read them, so the list and its persisted copy go with the session.
+      NotificationService().clearAll();
 
       final prefs = await SharedPreferences.getInstance();
       for (final key in companyScopedKeys) {

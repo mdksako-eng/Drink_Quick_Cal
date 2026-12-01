@@ -41,6 +41,7 @@ import 'package:drinks_calculator_fixed/widgets/offline_indicator.dart';
 import 'package:drinks_calculator_fixed/widgets/legal_consent_gate.dart';
 import 'package:drinks_calculator_fixed/widgets/plan_gate.dart';
 import 'package:drinks_calculator_fixed/widgets/plan_session_binder.dart';
+import 'package:drinks_calculator_fixed/widgets/shift_session_binder.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import 'package:drinks_calculator_fixed/utils/app_keys.dart';
@@ -306,7 +307,12 @@ class MyAppState extends State<MyApp> {
                 // (AuthWrapper, the old home) was disposed after the first sign-in and
                 // a paying shop kept the default Free plan until it opened the
                 // subscription screen. See widgets/plan_session_binder.dart.
-                child: LockScreenOverlay(child: child ?? const SizedBox.shrink()),
+                child: ShiftSessionBinder(
+                  // 🕒 And so is the drawer: another user — or another company — must not
+                  // inherit the previous shift on this device.
+                  child:
+                      LockScreenOverlay(child: child ?? const SizedBox.shrink()),
+                ),
               ),
               // 📢 Inside the Navigator on purpose: the notice needs the root navigator
               // to show its dialog, and the lock overlay above still covers it.
